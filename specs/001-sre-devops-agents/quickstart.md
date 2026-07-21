@@ -8,24 +8,37 @@ reference — see data-model.md and contracts/ for the shapes involved.
 
 - Existing Video-Streaming-App backend and Neon Postgres reachable (this
   feature adds tables to the same database — see data-model.md).
-- Redis reachable (same instance the Node backend's BullMQ already uses).
-- `agents-service/.env` populated: Neon connection string, Redis URL,
-  SigNoz webhook shared secret, GitHub App/PAT credentials scoped per
-  research.md §5, Docker socket access for sandbox provisioning.
-- Docker available on the host running `agents-service` (sandbox
-  containers).
+- Docker + Docker Compose installed for local composition (research.md
+  §10); no separately running Redis needed locally — Compose provisions
+  it.
+- `agents-service/.env` populated: Neon connection string, SigNoz webhook
+  shared secret, GitHub App/PAT credentials scoped per research.md §5.
+  `REDIS_URL` and `DOCKER_HOST` are set by `docker-compose.yml`, not
+  `.env` — see contracts/aws-infra.md's environment table.
 
-## 1. Start the agents service
+## 1. Start the full stack with Docker Compose
+
+```bash
+docker compose up --build
+```
+
+Expected: one command brings up the agents-service API, its worker, Redis,
+and the existing Node backend + frontend dev server together. Logs show
+the agents-service API booting with a successful Neon connection, a
+successful Redis connection to the Compose `redis` service, and a Graphify
+graph load/build against the mounted Video-Streaming-App repository
+checkout. This is the same set of application containers/images that run
+in AWS (contracts/aws-infra.md) — only where `REDIS_URL`/`DATABASE_URL`
+point, and how sandboxes are executed, differs by environment.
+
+To run the agents-service API on its own instead (e.g. for faster
+iteration against an already-running Compose `redis` + Node backend):
 
 ```bash
 cd agents-service
 uv sync   # or pip install -e . — dependency manager finalized in tasks.md
 uv run uvicorn app.main:app --reload --port 9000
 ```
-
-Expected: service starts, logs a successful Neon connection, Redis
-connection, and Graphify graph load/build against the Video-Streaming-App
-repository checkout.
 
 ## 2. Point the frontend at it
 
@@ -111,10 +124,32 @@ reviewer rejections). Expected: `attempt_count` reaches 3, incident status
 becomes `escalated`, `escalated_at` is set, and a notification fires on the
 configured human/on-call channel (FR-013, FR-025, SC-006).
 
+## 7. Validate the AWS infrastructure (Terraform)
+
+```bash
+cd infra/environments/dev
+terraform init
+terraform validate
+terraform plan
+```
+
+Expected: `validate` passes with no errors; `plan` shows the full set of
+resources from research.md §11–§13 (VPC, ECS Fargate services, EC2 sandbox
+pool ASG, ElastiCache, ECR, Secrets Manager entries) with no unexpected
+diffs against the last applied state. Applying (`terraform apply`, run
+deliberately, not part of this validation pass) should produce the outputs
+listed in contracts/aws-infra.md (`agents_api_url`, `ecr_repository_url`,
+`redis_endpoint`, `sandbox_pool_asg_name`, `secrets_arns`) — confirm the
+frontend, pointed at `agents_api_url` instead of `localhost:9000`, can
+repeat steps 3–6 above against the deployed AWS environment with identical
+outcomes, proving the "same image, different environment" contract holds.
+
 ## Success
 
-All six steps above matching their expected outcomes constitutes an
-end-to-end validation of User Stories 1–3 and the constitution-mandated
-honesty guarantee: every status shown on the Incidents page traces back to
-a real, persisted state transition (data-model.md), never a fabricated
-client-side value.
+All seven steps above matching their expected outcomes constitutes an
+end-to-end validation of User Stories 1–3, the constitution-mandated
+honesty guarantee (every status shown on the Incidents page traces back to
+a real, persisted state transition — data-model.md, never a fabricated
+client-side value), and this revision's infrastructure contract: the same
+containers run unmodified in Docker Compose and in the Terraform-provisioned
+AWS environment.

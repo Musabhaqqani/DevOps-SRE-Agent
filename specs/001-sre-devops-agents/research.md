@@ -76,6 +76,15 @@ as supported integration points, so this is a well-trodden pairing.
 
 ## 3. Event bus / message queue for the agents service
 
+> **Superseded in part by §12.** The "reuse the existing Redis deployment"
+> half of this decision assumed the agents service and the Node backend
+> would run on reachable infrastructure together. Once the agents service
+> moved to AWS (this revision), the existing Redis's location/reachability
+> from AWS is no longer guaranteed, so the agents service now provisions
+> its own AWS ElastiCache Redis instance instead. The choice of **Redis
+> Streams** as the mechanism (vs. Celery, vs. a separate broker) is
+> unchanged — only *which* Redis changed.
+
 **Decision**: Redis Streams, reusing the same Redis deployment the
 existing Node backend already provisions for BullMQ, under a distinct key
 namespace/stream (e.g. `incidents:events`).
@@ -216,3 +225,121 @@ OAuth flow for a machine-to-machine, single-caller integration.
 — rejected as insufficient given this endpoint can trigger code changes
 and deployments; mTLS — rejected as more operational overhead than this
 integration's risk profile warrants for a first iteration.
+
+## 10. Local multi-service composition
+
+**Decision**: A single `docker-compose.yml` at the repository root defining
+the agents-service API, the agents-service worker (same image, different
+entrypoint command), Redis, and the existing Node backend + frontend dev
+servers. Neon Postgres stays an external managed connection (`DATABASE_URL`
+pointed at the cloud instance) rather than being containerized — matching
+how local development already works today. The agents-service container
+mounts the host's Docker socket (Docker-outside-of-Docker) so it can
+provision sibling sandbox containers exactly the way it will provision
+them against the real Docker daemon on the EC2 sandbox pool in AWS (§11) —
+local dev exercises the same code path production uses, not a mocked one.
+
+**Rationale**: The user asked to "include docker as well to compose the
+codebase." A single compose file that brings up the entire stack with one
+command is the standard, lowest-friction way to do that, and reusing the
+same container images locally and in AWS (§12's ECR) means "works in
+compose" is a meaningful signal that it will also work in Fargate/EC2.
+
+**Alternatives considered**: Separate compose files per service —
+rejected as unnecessary fragmentation for a stack this size; a fully
+mocked/faked Docker layer for local sandbox testing instead of DooD —
+rejected because it would let sandbox-provisioning bugs pass locally and
+only surface once deployed, defeating the point of local validation.
+
+## 11. AWS compute target
+
+**Decision**: Split compute. ECS Fargate runs the agents-service API
+(webhook intake, `GET /incidents*`, callbacks) and the LangGraph
+orchestration workers (RCA, Fixer, Reviewer logic) as two Fargate
+services behind an internal setup, autoscaled on queue depth/CPU. A
+separate, capacity-bounded EC2 Auto Scaling group runs Sandbox Validation
+specifically — the one component that needs to launch and manage sibling
+Docker containers per incident (Docker-in-Docker), which Fargate's
+managed, non-privileged runtime does not support.
+
+**Rationale**: Splitting keeps the majority of the service (API +
+orchestration, no privileged-container requirement) on Fargate, which
+needs no host patching, AMI management, or capacity planning — the
+straightforwardly "less to operate" choice for that workload (Constitution
+Principle I). The one component with a genuine privileged-execution
+requirement (Sandbox Validation, FR-004) gets its own small, deliberately
+capacity-bounded EC2 pool instead — bounded because sandbox concurrency is
+already logically capped by the 3-attempt-per-incident rule (FR-013) and
+low expected incident volume, so unbounded autoscaling here would be
+provisioning for a load pattern that can't occur.
+
+**Alternatives considered**: Everything on EC2 — rejected, gives up
+Fargate's operational simplicity for the ~80% of the workload that has no
+privileged-container need. Everything on Fargate — rejected outright,
+cannot execute the sandbox workload at all. AWS Lambda for the API layer —
+rejected: webhook/API handlers here are already async and lightweight, but
+Lambda's execution-time limits and cold-start behavior are a worse fit
+than a long-running Fargate service for a system that also needs to run
+persistent LangGraph orchestration workers, and splitting API (Lambda) from
+workers (Fargate/EC2) would mean three compute models instead of two for
+no clear benefit.
+
+## 12. AWS supporting infrastructure
+
+**Decision**: 
+- **ECR** for the agents-service container image (same image used by
+  Fargate, the EC2 sandbox pool's launch template, and local Compose —
+  §10).
+- **ElastiCache for Redis** as the event bus (supersedes the "reuse the
+  Node backend's Redis" half of §3, now that the agents service runs on
+  AWS and that Redis's reachability from AWS isn't guaranteed).
+- **Secrets Manager** for the SigNoz webhook shared secret, GitHub App
+  credentials, and the Neon connection string — referenced by ECS task
+  definitions and the EC2 launch template, never baked into the image or
+  checked into `infra/` (Constitution Principle I: no hardcoded secrets).
+- **VPC** with private subnets for the Fargate tasks and the EC2 sandbox
+  pool, plus a NAT gateway for their outbound calls to SigNoz, GitHub,
+  Neon, and the LLM provider.
+- **Application Load Balancer** in front of the agents-service API Fargate
+  service, terminating the SigNoz webhook and the frontend's `/incidents*`
+  calls.
+- **CloudWatch Logs** for the agents service's own operational logs — a
+  distinct concern from SigNoz, which monitors the Video-Streaming-App
+  being remediated, not this remediation service itself.
+
+**Rationale**: Each of these is the direct, managed AWS counterpart of
+something the service already needs (a registry for images it already
+builds, a cache for the event bus already designed in §3, a secrets store
+for credentials already required by §5/§9's auth decisions) — no new
+capability was invented to justify infrastructure, every resource maps to
+an existing requirement.
+
+**Alternatives considered**: Self-managed Redis on EC2 instead of
+ElastiCache — rejected as unnecessary operational burden (patching,
+failover) for a managed alternative that costs little more. Storing
+secrets in ECS task environment variables directly — rejected as it would
+put credentials in plaintext task definitions, violating Principle I.
+
+## 13. Infrastructure-as-code tool and repository layout
+
+**Decision**: Terraform, with a new `infra/` directory containing
+per-concern modules (`network`, `ecs-service`, `ecs-worker`,
+`sandbox-pool`, `elasticache`, `ecr`, `secrets`) and a single environment
+root, `infra/environments/dev`, composing those modules. State is stored
+in an S3 backend with a DynamoDB lock table. `terraform validate` and
+`terraform plan` run in CI on every change under `infra/`, treated as this
+domain's equivalent of the test gate the constitution requires elsewhere.
+
+**Rationale**: Terraform is the explicit, named choice ("terraform for
+writing aws infra code"). Modules-per-concern keep each piece of
+infrastructure independently reviewable and reusable if a second
+environment root is added later; a single `dev` environment root today
+matches spec.md's assumption that production is explicitly out of scope
+for this feature, without structurally blocking a future `prod` root from
+being added alongside it.
+
+**Alternatives considered**: AWS CDK / Pulumi — rejected as the user
+explicitly named Terraform. A single flat Terraform root with no modules —
+rejected as harder to review incrementally and harder to reuse if a second
+environment is added later, for a codebase that otherwise treats
+maintainability as a first-class constraint (Constitution Principle I).
