@@ -6,8 +6,8 @@ import { fallbackQueueJobs, isRedisAvailable, redisConnection } from "./transcod
 dotenv.config();
 
 const triggerTranscoding = async (videoId, filename) => {
-  const owner = "Musabhaqqani";
-  const repo = "Video-Streaming-App";
+  const owner = process.env.GITHUB_OWNER;
+  const repo = process.env.GITHUB_REPO
   const token = process.env.GITHUB_TOKEN;
 
   if (!token) {

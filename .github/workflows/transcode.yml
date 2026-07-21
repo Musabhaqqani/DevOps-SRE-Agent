@@ -22,6 +22,8 @@ jobs:
           B2_APPLICATION_KEY: ${{ secrets.APPLICATION_KEY }}
           RAW_BUCKET: ${{ vars.B2_PRIVATE_RAW_BUCKET }}
         run: |
+          set -euo pipefail
+
           # 1. Authorize
           b2 account authorize $APPLICATION_KEY_ID $APPLICATION_KEY
           
@@ -32,8 +34,8 @@ jobs:
           VIDEO_ID="${{ github.event.client_payload.videoId }}"
           FILENAME="${{ github.event.client_payload.filename }}"
           
-          # 4. Download (Using modernized file download command)
-          b2 file download "b2://$RAW_BUCKET/$VIDEO_ID-$FILENAME" input.mp4
+          # 4. Download using the same storage path used by the backend uploader
+          b2 file download "b2://$RAW_BUCKET/videos/$VIDEO_ID/$FILENAME" input.mp4
           
           # 5. Transcode
           ffmpeg -i input.mp4 \
@@ -51,6 +53,8 @@ jobs:
           B2_APPLICATION_KEY: ${{ secrets.APPLICATION_KEY }}
           OUTPUT_BUCKET: ${{ vars.B2_PRIVATE_OUTPUT_BUCKET }}
         run: |
+          set -euo pipefail
+
           # 1. Re-authorize for this step
           b2 account authorize $B2_APPLICATION_KEY_ID $B2_APPLICATION_KEY
           
@@ -68,13 +72,15 @@ jobs:
           B2_APPLICATION_KEY: ${{ secrets.APPLICATION_KEY }}
           RAW_BUCKET: ${{ vars.B2_PRIVATE_RAW_BUCKET }}
         run: |
+          set -euo pipefail
+
           # 1. Authorize
           b2 account authorize $B2_APPLICATION_KEY_ID $B2_APPLICATION_KEY
           
           # 2. Delete the remote file from Backblaze B2
           VIDEO_ID="${{ github.event.client_payload.videoId }}"
           FILENAME="${{ github.event.client_payload.filename }}"
-          b2 rm "b2://$RAW_BUCKET/$VIDEO_ID-$FILENAME"
+          b2 rm "b2://$RAW_BUCKET/videos/$VIDEO_ID/$FILENAME"
           echo "Cleanup complete."
 
       - name: Notify Backend

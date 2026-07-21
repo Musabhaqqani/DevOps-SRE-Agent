@@ -12,6 +12,8 @@ const Upload = ({ onUploadComplete }) => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [activeStep, setActiveStep] = useState(0);
+  const [overallProgress, setOverallProgress] = useState(0);
+  const [stepProgress, setStepProgress] = useState(0);
   const [message, setMessage] = useState({
     type: "info",
     text: "Drop a video file here or browse your workspace to start a new transcode workflow.",
@@ -24,16 +26,11 @@ const Upload = ({ onUploadComplete }) => {
     await uploadFileToBucket(file);
   };
 
-  const updateVideoStatus = async (videoId) => {
-    const videoStatus = "processing";
-    await fetch(`/api/v1/updateVideoStatus?videoId=${videoId}&status=${videoStatus}`, {
-      method: "POST",
-    });
-  };
-
   const uploadFileToBucket = async (file) => {
     setIsUploading(true);
     setActiveStep(1);
+    setOverallProgress(10);
+    setStepProgress(0);
     setMessage({ type: "info", text: `Preparing ${file.name} for secure upload...` });
 
     try {
@@ -42,25 +39,58 @@ const Upload = ({ onUploadComplete }) => {
       formData.append("title", file.name.replace(/\.[^.]+$/, ""));
 
       setActiveStep(2);
+      setOverallProgress(20);
+      setStepProgress(0);
       setMessage({ type: "info", text: `Uploading ${file.name} to Backblaze storage...` });
 
-      const response = await fetch("/api/v1/upload", {
-        method: "POST",
-        body: formData,
+      const response = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/v1/upload");
+
+        xhr.upload.addEventListener("progress", (event) => {
+          if (event.lengthComputable) {
+            const percent = Math.round((event.loaded / event.total) * 100);
+            setStepProgress(percent);
+            setOverallProgress(25 + Math.round(percent * 0.55));
+          }
+        });
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              resolve(JSON.parse(xhr.responseText));
+            } catch {
+              resolve({});
+            }
+          } else {
+            try {
+              const errorPayload = JSON.parse(xhr.responseText);
+              reject(new Error(errorPayload.error || "The file upload failed. Please try again."));
+            } catch {
+              reject(new Error("The file upload failed. Please try again."));
+            }
+          }
+        };
+
+        xhr.onerror = () => reject(new Error("The file upload failed. Please try again."));
+        xhr.send(formData);
       });
 
-      if (!response.ok) {
-        const errorPayload = await response.json().catch(() => ({}));
-        throw new Error(errorPayload.error || "The file upload failed. Please try again.");
+      if (!response) {
+        throw new Error("The file upload failed. Please try again.");
       }
 
       setActiveStep(3);
+      setOverallProgress(100);
+      setStepProgress(100);
       setMessage({ type: "success", text: `${file.name} was uploaded successfully and is now queued for processing.` });
       if (onUploadComplete) {
         onUploadComplete();
       }
     } catch (error) {
       setActiveStep(0);
+      setOverallProgress(0);
+      setStepProgress(0);
       setMessage({ type: "error", text: error.message || "Upload did not complete." });
     } finally {
       setIsUploading(false);
@@ -109,7 +139,17 @@ const Upload = ({ onUploadComplete }) => {
       />
 
       <div className="mt-5 rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-        <div className={`text-sm ${message.type === "error" ? "text-rose-200" : message.type === "success" ? "text-emerald-200" : "text-slate-300"}`}>
+        <div className="flex items-center justify-between text-sm text-slate-300">
+          <span>Pipeline progress</span>
+          <span>{overallProgress}%</span>
+        </div>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-800">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 transition-all duration-300"
+            style={{ width: `${overallProgress}%` }}
+          />
+        </div>
+        <div className={`mt-3 text-sm ${message.type === "error" ? "text-rose-200" : message.type === "success" ? "text-emerald-200" : "text-slate-300"}`}>
           {message.text}
         </div>
         {selectedFile && (
@@ -124,6 +164,9 @@ const Upload = ({ onUploadComplete }) => {
         {workflowSteps.map((step, index) => {
           const isComplete = index < activeStep;
           const isActive = index === activeStep;
+          const barWidth = isComplete ? 100 : isActive ? stepProgress : 0;
+          const label = isComplete ? "Complete" : isActive ? `${stepProgress}%` : "Pending";
+
           return (
             <div
               key={step.id}
@@ -133,9 +176,21 @@ const Upload = ({ onUploadComplete }) => {
                 <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold transition-all duration-300 ${isComplete ? "bg-emerald-500/20 text-emerald-200" : isActive ? "bg-cyan-500/20 text-cyan-200" : "bg-slate-800 text-slate-300"}`}>
                   {step.id}
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-white">{step.title}</p>
                   <p className="mt-1 text-sm text-slate-400">{step.description}</p>
+                </div>
+              </div>
+              <div className="mt-3">
+                <div className="mb-2 flex items-center justify-between text-xs uppercase tracking-[0.25em] text-slate-400">
+                  <span>{isActive ? "In progress" : isComplete ? "Completed" : "Queued"}</span>
+                  <span>{label}</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-slate-800/70">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${isComplete ? "bg-emerald-400" : isActive ? "bg-cyan-400" : "bg-slate-700"}`}
+                    style={{ width: `${barWidth}%` }}
+                  />
                 </div>
               </div>
             </div>

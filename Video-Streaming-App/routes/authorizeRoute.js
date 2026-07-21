@@ -147,22 +147,37 @@ authorizeRoute.get("/getStreamUrl/:videoId", async (req, res) => {
 authorizeRoute.get("/getDashboardData", async (req, res) => {
   try {
     const videos = await client`
-          select id from videos where status = 'ready' order by created_at desc
-        `;
-    await b2.authorize();
-    const authReponse = await b2.getDownloadAuthorization({
-      bucketId: process.env.BUCKET_ID,
-      fileNamePrefix: `videos/`,
-      validDurationInSeconds: 3600,
-    });
-    const token = authReponse.data.authorizationToken;
+      SELECT id, title, original_file_name, status, created_at
+      FROM videos
+      WHERE status = 'ready'
+      ORDER BY created_at DESC
+    `;
+
+    let token = null;
+
+    try {
+      await b2.authorize();
+      const authResponse = await b2.getDownloadAuthorization({
+        bucketId: process.env.BUCKET_ID,
+        fileNamePrefix: `videos/`,
+        validDurationInSeconds: 3600,
+      });
+      token = authResponse.data.authorizationToken;
+    } catch (authError) {
+      console.warn("Could not generate B2 download authorization for dashboard data", authError.response?.data || authError.message);
+    }
+
     const videoUrls = videos.map((vid) => ({
       ...vid,
-      streamUrl: `https://f005.backblazeb2.com/file/${process.env.BUCKET_NAME}/videos/${vid.id}/master.m3u8?Authorization=${token}`,
+      streamUrl: token
+        ? `https://f005.backblazeb2.com/file/${process.env.BUCKET_NAME}/videos/${vid.id}/master.m3u8?Authorization=${token}`
+        : null,
     }));
+
     res.json(videoUrls);
-  } catch {
-    res.status(500).json({ error: "Could not generate stream URL" });
+  } catch (err) {
+    console.error("Could not load dashboard data", err);
+    res.status(500).json({ error: "Could not load dashboard data" });
   }
 });
 
