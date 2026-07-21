@@ -85,7 +85,7 @@ const Upload = ({ onUploadComplete }) => {
       setStepProgress(100);
       setMessage({ type: "success", text: `${file.name} was uploaded successfully and is now queued for processing.` });
       if (onUploadComplete) {
-        onUploadComplete();
+        onUploadComplete(response.videoId);
       }
     } catch (error) {
       setActiveStep(0);

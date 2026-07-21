@@ -13,6 +13,8 @@ function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [selectedVideoId, setSelectedVideoId] = useState(null);
+  const [lastUpdatedVideoId, setLastUpdatedVideoId] = useState(null);
 
   useEffect(() => {
     const getUploadedVideos = async () => {
@@ -28,11 +30,20 @@ function App() {
         }
 
         const response = await uploadRes.json();
-        setVideos(Array.isArray(response) ? response : []);
+        const nextVideos = Array.isArray(response) ? response : [];
+        setVideos(nextVideos);
+
+        if (nextVideos.length > 0) {
+          const latestVideo = nextVideos[0];
+          setSelectedVideoId((prev) => prev ?? latestVideo.id);
+        } else {
+          setSelectedVideoId(null);
+        }
       } catch (err) {
         console.error("Unable to get dashboard data", err);
         setError("Unable to load dashboard data right now.");
         setVideos([]);
+        setSelectedVideoId(null);
       } finally {
         setIsLoading(false);
       }
@@ -42,6 +53,38 @@ function App() {
   }, [refreshKey]);
 
   const refreshDashboard = () => setRefreshKey((prev) => prev + 1);
+
+  useEffect(() => {
+    if (!lastUpdatedVideoId) return;
+
+    const timer = window.setTimeout(() => {
+      setLastUpdatedVideoId(null);
+    }, 4000);
+
+    return () => window.clearTimeout(timer);
+  }, [lastUpdatedVideoId]);
+
+  useEffect(() => {
+    if (!lastUpdatedVideoId) return;
+
+    const pollForStatus = async () => {
+      try {
+        const response = await fetch(`/api/v1/video-status/${lastUpdatedVideoId}`);
+        if (!response.ok) return;
+
+        const data = await response.json();
+        if (data.status === "ready") {
+          refreshDashboard();
+          setLastUpdatedVideoId(null);
+        }
+      } catch (err) {
+        console.error("Unable to poll video status", err);
+      }
+    };
+
+    const intervalId = window.setInterval(pollForStatus, 3000);
+    return () => window.clearInterval(intervalId);
+  }, [lastUpdatedVideoId]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -79,7 +122,14 @@ function App() {
         </header>
 
         <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-          <Upload onUploadComplete={refreshDashboard} />
+          <Upload
+            onUploadComplete={(videoId) => {
+              if (videoId) {
+                setLastUpdatedVideoId(videoId);
+              }
+              refreshDashboard();
+            }}
+          />
 
           <div className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20">
             <div className="flex items-center justify-between">
@@ -147,8 +197,9 @@ function App() {
             <div className="mt-6 grid gap-6 lg:grid-cols-2">
               {videos.map((video) => {
                 const status = video.status || "ready";
+                const isSelected = selectedVideoId ? video.id === selectedVideoId : false;
                 return (
-                  <div key={video.id} className="overflow-hidden rounded-3xl border border-white/10 bg-slate-950/70">
+                  <div key={video.id} className={`overflow-hidden rounded-3xl border bg-slate-950/70 ${isSelected ? "border-cyan-400/40 ring-1 ring-cyan-400/20" : "border-white/10"}`}>
                     <div className="border-b border-white/10 p-4">
                       <div className="flex items-center justify-between gap-3">
                         <div>
