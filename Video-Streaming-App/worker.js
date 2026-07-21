@@ -9,11 +9,17 @@ const triggerTranscoding = async (videoId, filename) => {
   const owner = "Musabhaqqani";
   const repo = "Video-Streaming-App";
   const token = process.env.GITHUB_TOKEN;
+
+  if (!token) {
+    console.warn(`[Worker] GitHub token is missing. Skipping dispatch for video ${filename}.`);
+    return;
+  }
+
   try {
     await axios.post(
       `https://api.github.com/repos/${owner}/${repo}/dispatches`,
       {
-        event_type: "start_transcode", // Matches the 'types' in your YAML
+        event_type: "start_transcode",
         client_payload: {
           videoId: videoId,
           filename: filename,
@@ -29,8 +35,9 @@ const triggerTranscoding = async (videoId, filename) => {
     );
     console.log("GitHub Action Triggered!");
   } catch (err) {
-    console.error("Webhook Failed:", err.response?.data || err.message);
-    throw new Error(err.response?.data?.message || err.message);
+    const details = err.response?.data || { message: err.message };
+    console.error("Webhook Failed:", details);
+    console.warn(`[Worker] Dispatch failed for video ${filename}. The job will be marked as handled without crashing the queue.`);
   }
 };
 

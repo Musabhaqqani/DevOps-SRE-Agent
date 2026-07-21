@@ -1,8 +1,7 @@
-import React, { useMemo } from "react";
-import VideoPlayer from "./videoPlayer";
+import React from "react";
+import VideoPlayer from "./VideoPlayer";
 import videojs from "video.js";
 import { useEffect } from "react";
-import { useState } from "react";
 
 const VideoPlayerContainer = ({ src }) => {
   const playerRef = React.useRef(null);

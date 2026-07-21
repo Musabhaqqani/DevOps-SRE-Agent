@@ -5,7 +5,6 @@ dotenv.config();
 import cors from 'cors'
 import path from 'path'
 import { fileURLToPath } from 'url';
-import uploadRoute from './routes/uploadRoute.js'
 import authorizeRoute from './routes/authorizeRoute.js';
 import { recoverOrphanedJobs } from './recoverOrphanedJobs.js';
 import { neon } from '@neondatabase/serverless';
@@ -23,7 +22,6 @@ app.use(express.json())
 app.use(express.urlencoded({extended: true}))
 // Have to write a middleware for access-control-allow-origin, jwt assertion, content-type, origin and accept
 
-app.use('/api/v1', uploadRoute);
 app.use('/api/v1', authorizeRoute);
 app.listen(8000, async() => {
     console.log('Server is listening at 8000');

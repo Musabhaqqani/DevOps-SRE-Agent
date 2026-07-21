@@ -7,6 +7,10 @@ import { exec } from "child_process";
 
 const uploadRoute = express.Router();
 
+if (!fs.existsSync('./uploads')) {
+  fs.mkdirSync('./uploads', { recursive: true });
+}
+
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, "./uploads");
