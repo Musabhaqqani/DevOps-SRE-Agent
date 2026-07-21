@@ -1,0 +1,58 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  agents-api:
+    build:
+      context: ./agents-service
+    env_file:
+      - ./agents-service/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      SANDBOX_EXECUTION_TARGET: local
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "9000:9000"
+    depends_on:
+      - redis
+
+  agents-worker:
+    build:
+      context: ./agents-service
+    entrypoint: ["python", "-m", "app.worker"]
+    env_file:
+      - ./agents-service/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      SANDBOX_EXECUTION_TARGET: local
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - redis
+
+  node-backend:
+    build:
+      context: ./Video-Streaming-App
+    env_file:
+      - ./Video-Streaming-App/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+
+  frontend:
+    image: node:22-slim
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    volumes:
+      - ./Video-Streaming-App/frontend/streaming-application:/app
+    ports:
+      - "5173:5173"
+    depends_on:
+      - node-backend
+      - agents-api

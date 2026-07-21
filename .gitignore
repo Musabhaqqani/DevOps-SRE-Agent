@@ -1,0 +1,22 @@
+# Python (agents-service)
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment files
+.env
+.env.*
+!.env.example
+!*/.env.example
+
+# Universal
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+.vscode/
+.idea/

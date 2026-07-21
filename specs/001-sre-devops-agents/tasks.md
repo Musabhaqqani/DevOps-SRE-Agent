@@ -33,13 +33,13 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 **Purpose**: Scaffolding for the new service and its tooling — no business logic yet.
 
-- [ ] T001 Create `agents-service/` package skeleton (`app/__init__.py`, `app/main.py` stub, `app/api/`, `app/agents/rca/`, `app/orchestration/`, `app/knowledge_base/`, `app/sandbox/`, `app/integrations/`, `app/models/`, `tests/contract/`, `tests/integration/`, `tests/unit/`) per plan.md's Project Structure
-- [ ] T002 Create `agents-service/pyproject.toml` with dependencies: fastapi, uvicorn, langgraph, graphify, pygithub, redis, sqlalchemy, psycopg (Neon driver), docker (Docker SDK for Python), pytest, pytest-asyncio, ruff
-- [ ] T003 [P] Create `agents-service/.env.example` listing `DATABASE_URL`, `REDIS_URL`, `SIGNOZ_WEBHOOK_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `DOCKER_HOST`, `SANDBOX_EXECUTION_TARGET` per contracts/aws-infra.md's variable table
-- [ ] T004 [P] Configure `agents-service` linting: ruff config in `agents-service/pyproject.toml` (zero-error gate per Constitution Principle I)
-- [ ] T005 [P] Create `Video-Streaming-App/Dockerfile` — thin image for the existing Node backend so Compose can run it, no application-code changes (research.md §10)
-- [ ] T006 Create `docker-compose.yml` at repository root composing: agents-service API, agents-service worker (same image, different entrypoint), Redis, existing Node backend, existing frontend dev server (research.md §10) — agents-service container mounts the host Docker socket per research.md §10's Docker-outside-of-Docker decision
-- [ ] T007 [P] Add proxy entry for the agents service in `Video-Streaming-App/frontend/streaming-application/vite.config.js` (mirrors the existing `/api` → `:8000` proxy)
+- [X] T001 Create `agents-service/` package skeleton (`app/__init__.py`, `app/main.py` stub, `app/api/`, `app/agents/rca/`, `app/orchestration/`, `app/knowledge_base/`, `app/sandbox/`, `app/integrations/`, `app/models/`, `tests/contract/`, `tests/integration/`, `tests/unit/`) per plan.md's Project Structure
+- [X] T002 Create `agents-service/pyproject.toml` with dependencies: fastapi, uvicorn, langgraph, graphify, pygithub, redis, sqlalchemy, psycopg (Neon driver), docker (Docker SDK for Python), pytest, pytest-asyncio, ruff
+- [X] T003 [P] Create `agents-service/.env.example` listing `DATABASE_URL`, `REDIS_URL`, `SIGNOZ_WEBHOOK_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `DOCKER_HOST`, `SANDBOX_EXECUTION_TARGET` per contracts/aws-infra.md's variable table
+- [X] T004 [P] Configure `agents-service` linting: ruff config in `agents-service/pyproject.toml` (zero-error gate per Constitution Principle I)
+- [X] T005 [P] Create `Video-Streaming-App/Dockerfile` — thin image for the existing Node backend so Compose can run it, no application-code changes (research.md §10)
+- [X] T006 Create `docker-compose.yml` at repository root composing: agents-service API, agents-service worker (same image, different entrypoint), Redis, existing Node backend, existing frontend dev server (research.md §10) — agents-service container mounts the host Docker socket per research.md §10's Docker-outside-of-Docker decision
+- [X] T007 [P] Add proxy entry for the agents service in `Video-Streaming-App/frontend/streaming-application/vite.config.js` (mirrors the existing `/api` → `:8000` proxy)
 
 **Checkpoint**: `docker compose up --build` brings up all containers (empty/no-op app logic is fine at this point) — quickstart.md step 1 boots without error.
 

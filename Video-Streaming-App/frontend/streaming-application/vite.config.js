@@ -12,6 +12,12 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
+      },
+      // Forward /incidents requests to the agents-service backend
+      '/incidents': {
+        target: 'http://localhost:9000',
+        changeOrigin: true,
+        secure: false,
       }
     }
   }
