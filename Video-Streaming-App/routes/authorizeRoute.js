@@ -26,8 +26,8 @@ authorizeRoute.get("/getSignedUrl", async (req, res) => {
     let result;
     try {
       result = await client`
-          INSERT INTO videos (title, original_file_name, status)
-          VALUES (${req.query.title}, ${req.query.filename}, 'pending')
+          INSERT INTO videos (title, original_file_name, status, last_stage)
+          VALUES (${req.query.title}, ${req.query.filename}, 'pending', 'pending')
           RETURNING id
         `;
     } catch (err) {
@@ -64,8 +64,8 @@ authorizeRoute.post("/upload", upload.single("file"), async (req, res) => {
     await b2.authorize();
 
     const dbResult = await client`
-      INSERT INTO videos (title, original_file_name, status)
-      VALUES (${title}, ${filename}, 'pending')
+      INSERT INTO videos (title, original_file_name, status, last_stage)
+      VALUES (${title}, ${filename}, 'pending', 'pending')
       RETURNING id
     `;
 
@@ -84,7 +84,7 @@ authorizeRoute.post("/upload", upload.single("file"), async (req, res) => {
 
     const updateResult = await client`
       UPDATE videos
-      SET status = 'processing'
+      SET status = 'queued', last_stage = 'queued', updated_at = now()
       WHERE id = ${videoId}
       RETURNING id, original_file_name
     `;
@@ -105,22 +105,65 @@ authorizeRoute.post("/upload", upload.single("file"), async (req, res) => {
   }
 });
 
+// Pipeline stages a video moves through, in order. GitHub Actions (transcode.yml)
+// pings this endpoint at each stage so the UI can show real, not-fabricated progress.
+const PIPELINE_STAGES = [
+  "pending",
+  "queued",
+  "dispatched",
+  "downloading",
+  "transcoding",
+  "uploading_output",
+  "finalizing",
+  "ready",
+];
+
 authorizeRoute.post("/updateVideoStatus", async (req, res) => {
   try {
-    const response = await client`update videos
-        set status = ${req.query.status}
-        where id=${req.query.videoId}
+    const videoId = req.query.videoId;
+    let status = req.query.status;
+    const errorMessage = req.query.error || null;
+
+    // Legacy trigger from the presigned-upload flow: the client finished the raw
+    // upload directly to storage and is signalling that the job can be queued.
+    if (status === "processing") {
+      status = "queued";
+    }
+
+    if (status !== "failed" && !PIPELINE_STAGES.includes(status)) {
+      return res.status(400).json({ error: `Unknown status "${status}"` });
+    }
+
+    let response;
+    if (status === "failed") {
+      // Keep last_stage untouched so the UI can still show how far the job got
+      // before it failed, instead of losing that position.
+      response = await client`
+        UPDATE videos
+        SET status = 'failed', error_message = ${errorMessage}, updated_at = now()
+        WHERE id = ${videoId}
         RETURNING id, original_file_name`;
-    console.log(`Video ${req.query.videoId} is now ${req.query.status}`);
-    if(req.query.status == 'processing'){
-      await transcodingQueue.add('github-dispatch-action', {
+    } else {
+      response = await client`
+        UPDATE videos
+        SET status = ${status}, last_stage = ${status}, error_message = NULL, updated_at = now()
+        WHERE id = ${videoId}
+        RETURNING id, original_file_name`;
+    }
+
+    if (response.length === 0) {
+      return res.status(404).json({ error: "Video not found" });
+    }
+
+    console.log(`Video ${videoId} is now ${status}`);
+    if (status === "queued") {
+      await transcodingQueue.add("github-dispatch-action", {
         videoId: response[0].id,
         filename: response[0].original_file_name,
-      })
+      });
+      console.log("Request added to queue");
     }
-    console.log("Request added to queue");
     res.status(200).json({ success: "Status updated" });
-    // triggerTranscoding(response[0].id, response[0].original_file_name);
   } catch (err) {
     console.log(err);
     res.status(500).json({ error: "Failed to change status" });
@@ -181,13 +224,50 @@ authorizeRoute.get("/getDashboardData", async (req, res) => {
   }
 });
 
+authorizeRoute.get("/getAllUploads", async (req, res) => {
+  try {
+    const videos = await client`
+      SELECT id, title, original_file_name, status, last_stage, error_message, created_at, updated_at
+      FROM videos
+      ORDER BY created_at DESC
+      LIMIT 200
+    `;
+
+    let token = null;
+    try {
+      await b2.authorize();
+      const authResponse = await b2.getDownloadAuthorization({
+        bucketId: process.env.BUCKET_ID,
+        fileNamePrefix: `videos/`,
+        validDurationInSeconds: 3600,
+      });
+      token = authResponse.data.authorizationToken;
+    } catch (authError) {
+      console.warn("Could not generate B2 download authorization for uploads feed", authError.response?.data || authError.message);
+    }
+
+    const uploads = videos.map((vid) => ({
+      ...vid,
+      streamUrl:
+        token && vid.status === "ready"
+          ? `https://f005.backblazeb2.com/file/${process.env.BUCKET_NAME}/videos/${vid.id}/master.m3u8?Authorization=${token}`
+          : null,
+    }));
+
+    res.json(uploads);
+  } catch (err) {
+    console.error("Could not load uploads feed", err);
+    res.status(500).json({ error: "Could not load uploads feed" });
+  }
+});
+
 authorizeRoute.get("/video-status/:id", async (req, res) => {
   try {
     const video = await client`
-      SELECT status FROM videos WHERE id = ${req.params.id}
+      SELECT status, last_stage, error_message, updated_at FROM videos WHERE id = ${req.params.id}
     `;
     if (video.length > 0) {
-      res.json({ status: video[0].status });
+      res.json(video[0]);
     } else {
       res.status(404).json({ error: "Not found" });
     }

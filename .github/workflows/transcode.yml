@@ -6,6 +6,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      VIDEO_ID: ${{ github.event.client_payload.videoId }}
+      FILENAME: ${{ github.event.client_payload.filename }}
+      NGROK_URL: ${{ vars.NGROK_URL }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -24,19 +28,21 @@ jobs:
         run: |
           set -euo pipefail
 
+          # 0. Tell the backend we're starting to pull the raw file down
+          curl -fsS -X POST "$NGROK_URL/api/v1/updateVideoStatus?videoId=$VIDEO_ID&status=downloading" || true
+
           # 1. Authorize
           b2 account authorize "$B2_APPLICATION_KEY_ID" "$B2_APPLICATION_KEY"
-          
+
           # 2. Setup folders
           mkdir -p output/v0 output/v1 output/v2
-          
-          # 3. Variables from payload
-          VIDEO_ID="${{ github.event.client_payload.videoId }}"
-          FILENAME="${{ github.event.client_payload.filename }}"
-          
-          # 4. Download using the same storage path used by the backend uploader
+
+          # 3. Download using the same storage path used by the backend uploader
           b2 file download "b2://$RAW_BUCKET/videos/$VIDEO_ID/$FILENAME" input.mp4
-          
+
+          # 4. Tell the backend the encode is starting
+          curl -fsS -X POST "$NGROK_URL/api/v1/updateVideoStatus?videoId=$VIDEO_ID&status=transcoding" || true
+
           # 5. Transcode
           ffmpeg -i input.mp4 \
           -map 0:v -map 0:a -s:v:0 1920x1080 -b:v:0 5000k \
@@ -55,17 +61,20 @@ jobs:
         run: |
           set -euo pipefail
 
+          # 0. Tell the backend adaptive streams are being published
+          curl -fsS -X POST "$NGROK_URL/api/v1/updateVideoStatus?videoId=$VIDEO_ID&status=uploading_output" || true
+
           # 1. Re-authorize for this step
           b2 account authorize $B2_APPLICATION_KEY_ID $B2_APPLICATION_KEY
-          
+
           # 2. Debug: List the files created by FFmpeg to ensure they exist
           echo "Checking generated files..."
           ls -R output/
-          
+
           # 3. Perform the Sync
           # Note: We use './output' to be explicit about the local source
-          b2 sync ./output "b2://$OUTPUT_BUCKET/videos/${{ github.event.client_payload.videoId }}/"
-          
+          b2 sync ./output "b2://$OUTPUT_BUCKET/videos/$VIDEO_ID/"
+
       - name: Cleanup Raw Files
         env:
           B2_APPLICATION_KEY_ID: ${{ secrets.APPLICATION_KEY_ID }}
@@ -74,15 +83,22 @@ jobs:
         run: |
           set -euo pipefail
 
+          # 0. Tell the backend we're finalizing the job
+          curl -fsS -X POST "$NGROK_URL/api/v1/updateVideoStatus?videoId=$VIDEO_ID&status=finalizing" || true
+
           # 1. Authorize
           b2 account authorize $B2_APPLICATION_KEY_ID $B2_APPLICATION_KEY
-          
+
           # 2. Delete the remote file from Backblaze B2
-          VIDEO_ID="${{ github.event.client_payload.videoId }}"
-          FILENAME="${{ github.event.client_payload.filename }}"
           b2 rm "b2://$RAW_BUCKET/videos/$VIDEO_ID/$FILENAME"
           echo "Cleanup complete."
 
       - name: Notify Backend
         run: |
-          curl -X POST "${{ vars.NGROK_URL }}/api/v1/updateVideoStatus?videoId=${{ github.event.client_payload.videoId }}&status=ready"
+          curl -X POST "$NGROK_URL/api/v1/updateVideoStatus?videoId=$VIDEO_ID&status=ready"
+
+      - name: Notify Failure
+        if: failure()
+        run: |
+          MESSAGE=$(printf 'Transcode pipeline failed at "%s"' "${{ job.status }}" | jq -sRr @uri)
+          curl -fsS -X POST "$NGROK_URL/api/v1/updateVideoStatus?videoId=$VIDEO_ID&status=failed&error=$MESSAGE" || true
