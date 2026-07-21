@@ -1,50 +1,204 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+==================
+Version change: [TEMPLATE] → 1.0.0 (initial ratification)
+Modified principles: n/a (first fill of template placeholders)
+Added sections:
+  - Core Principles: I. Code Quality, II. Testing Standards,
+    III. User Experience Consistency, IV. Performance Requirements
+  - Technology & Delivery Constraints
+  - Development Workflow & Quality Gates
+  - Governance
+Removed sections:
+  - Principle 5 slot (template supports up to 5; this project explicitly
+    scopes to 4 principles per ratification request)
+Templates requiring updates:
+  - .specify/templates/plan-template.md ✅ no change needed (Constitution
+    Check gate is already generic and pulls from this file at plan time)
+  - .specify/templates/spec-template.md ✅ no change needed (no
+    principle-specific references)
+  - .specify/templates/tasks-template.md ✅ no change needed (task
+    categories are generic; Testing Standards below govern when the
+    "Tests for User Story" sections become mandatory rather than optional)
+  - .claude/skills/speckit-*/SKILL.md ✅ reviewed, no outdated or
+    agent-specific principle references found
+  - Video-Streaming-App/README.md ⚠ pending — recommend a short note
+    pointing contributors at this constitution once conventions stabilize;
+    not required for ratification
+Follow-up TODOs: none blocking
+-->
+
+# Video Streaming Application Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Code Quality
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Code merged into this repository MUST be maintainable by someone who did not
+write it. Concretely:
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+- Each service boundary already established in this codebase (HTTP routes,
+  the transcoding queue, the background worker, the GitHub Actions
+  transcode job) MUST stay separated by responsibility; request handlers
+  MUST NOT perform CPU-heavy work (e.g. invoking `ffmpeg` synchronously in
+  a route handler) — that work belongs in the queue/worker/CI pipeline.
+- Lint MUST pass with zero errors before merge, for both the frontend
+  (`npm run lint` in `frontend/streaming-application`) and any backend
+  linting introduced. Warnings MUST be triaged, not silently ignored.
+- Dead code (commented-out blocks, unused branches, stale TODOs without an
+  owner) MUST be removed before a PR merges, not left "for reference."
+- All database access MUST use parameterized queries (as the existing
+  `neon` tagged-template calls already do) — string-concatenated SQL is
+  prohibited.
+- Secrets and credentials MUST only be read from environment variables via
+  `.env` (already the pattern via `dotenv`); no credential MAY be
+  hardcoded or committed.
+- Errors MUST be handled at the boundary where they occur and MUST
+  distinguish user-facing messages (safe, actionable) from internal
+  diagnostic detail (logged, not exposed to the client).
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+**Rationale**: This project already spans five moving parts (Express API,
+Postgres, Redis/BullMQ, Backblaze B2, GitHub Actions). Without enforced
+separation of concerns and hygiene, defects compound across service
+boundaries and become expensive to trace — as already happened with
+silent state and timestamp bugs in production data.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### II. Testing Standards
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Automated tests are the primary defense against regressions in a pipeline
+with this many asynchronous handoffs (upload → queue → worker → CI →
+webhook → DB). Non-negotiable rules:
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+- Every bug fix MUST ship with a regression test that fails before the fix
+  and passes after it. Data-correctness bugs (e.g. status transitions,
+  timestamp/timezone handling) are especially prone to silently
+  reappearing and MUST be covered this way.
+- Backend routes that mutate video/job state (`/upload`,
+  `/updateVideoStatus`, `/video-status/:id`, `/getDashboardData` and
+  equivalents) MUST have integration tests covering both the happy path
+  and failure paths (missing file, DB error, storage error).
+- The webhook endpoint(s) called by the GitHub Actions transcode job MUST
+  have contract tests, since that caller is an external, loosely-coupled
+  system — a shape change on either side MUST be caught by tests, not by
+  production failures.
+- Frontend components that render live/derived state — most importantly
+  any pipeline status or progress indicator — MUST have component tests
+  asserting the displayed state matches the underlying data for each
+  known status value, so progress indicators cannot silently drift from
+  reality again.
+- CI MUST run lint and the full test suite on every pull request, and a
+  PR MUST NOT merge to `main` with a red build.
+- Tests are OPTIONAL only for exploratory/spike branches that are never
+  merged directly to `main`; anything reaching `main` is held to the
+  rules above.
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+**Rationale**: This repository has no test suite today. Ratifying this
+principle now — before further feature work — is what makes it
+enforceable; every subsequent plan and task list generated by this
+project's workflow MUST include the test tasks these rules imply, rather
+than marking them optional.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### III. User Experience Consistency
+
+The product MUST feel like a single, coherent, enterprise-grade
+application — not a set of independently styled screens — and MUST never
+show the user something the backend cannot actually substantiate.
+
+- The UI MUST always reflect real backend state. Fabricated progress
+  percentages, spinners left running on a completed step, or any other
+  display that contradicts the underlying status data are defects, not
+  cosmetic issues.
+- Long-running operations (upload, transcode, publish) MUST expose their
+  actual current step and, on failure, an actionable error message — not
+  a generic "something went wrong."
+- Navigation, layout primitives, color and type tokens, and interaction
+  patterns (e.g. the sidebar, status badges, pipeline steppers) MUST be
+  shared components reused across pages, not redefined per screen.
+- Interactive elements MUST have visible keyboard focus states and MUST
+  meet WCAG AA contrast at minimum, since this is positioned as an
+  enterprise tool.
+- Empty, loading, and error states MUST be explicitly designed for every
+  view that fetches data — a blank screen or unstyled browser error is
+  not an acceptable state.
+
+**Rationale**: This platform has already shipped one class of trust-
+eroding bug (progress indicators that didn't match reality, timestamps
+that were silently wrong). Consistency and honesty in the UI are treated
+as correctness requirements, not polish.
+
+### IV. Performance Requirements
+
+- Playback MUST use adaptive HLS streaming (multi-bitrate `master.m3u8`)
+  end to end; no code path may serve or require downloading a full raw
+  video file to the client.
+- Endpoints the frontend polls on an interval (status, dashboard data)
+  MUST respond within a p95 budget of 500ms under normal load; if a query
+  cannot meet that budget it MUST be optimized (indexing, payload
+  reduction) or the polling interval MUST be revisited — the budget and
+  the interval are a pair, not independent decisions.
+- Upload handling MUST NOT require buffering an entire video file in
+  server process memory beyond the currently configured limit; any change
+  that raises the upload size limit MUST also switch to a streaming
+  upload path rather than raising the in-memory buffer ceiling.
+- Transcoding MUST remain fully offloaded from the request/response cycle
+  (queue → worker → GitHub Actions runner). No request handler may block
+  on `ffmpeg` or any other CPU-bound transform.
+- Any new background job MUST be idempotent and resumable, consistent
+  with the existing orphaned-job recovery behavior on startup, so a
+  crashed worker or interrupted CI run never leaves a video stuck without
+  a path back to completion.
+
+**Rationale**: The core value proposition of adaptive streaming only
+holds if these constraints hold; regressing any of them (e.g. reintroducing
+synchronous transcoding, or letting polling endpoints degrade) undermines
+the reason this architecture exists.
+
+## Technology & Delivery Constraints
+
+- Backend: Node.js + Express, Neon (serverless Postgres) for metadata,
+  BullMQ/Redis for job queuing with an in-memory fallback when Redis is
+  unavailable, Backblaze B2 for raw and processed storage.
+- Transcoding compute: GitHub Actions (`repository_dispatch`), running
+  `ffmpeg` to produce multi-bitrate HLS output, syncing results back to
+  B2, and reporting status back to the backend via webhook.
+- Frontend: React 19 + Vite + Tailwind CSS, video.js (with HLS quality
+  selection) for playback.
+- Any change to this stack (e.g. swapping the queue, the storage
+  provider, or the transcode compute target) is an architectural decision
+  and MUST be captured in a plan's Complexity Tracking section, with the
+  simpler/existing alternative explicitly rejected and why.
+
+## Development Workflow & Quality Gates
+
+- Every non-trivial feature or fix MUST go through this project's
+  spec → plan → tasks workflow before implementation, so the Constitution
+  Check gate in `plan.md` has real principles to check against.
+- Pull requests MUST pass lint and the full automated test suite (Principle
+  II) before merge; reviewers MUST verify UI-affecting changes against
+  Principle III (no fabricated state) and performance-affecting changes
+  against Principle IV (no newly introduced blocking work or unbounded
+  memory use) before approving.
+- Any deviation from a principle in this document MUST be recorded in the
+  relevant plan's Complexity Tracking table with a concrete justification;
+  silent deviation is not permitted.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes ad hoc conventions for this repository. All
+plans, specs, and task lists produced by this project's workflow MUST be
+consistent with it.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+- **Amendment procedure**: Amendments are made via the constitution
+  update workflow, which MUST regenerate the Sync Impact Report at the
+  top of this file, update `Version`/`Last Amended` below, and check
+  every dependent template (`plan-template.md`, `spec-template.md`,
+  `tasks-template.md`) for references that need to change as a result.
+- **Versioning policy**: Semantic versioning applies to this document.
+  MAJOR for backward-incompatible principle removals or redefinitions,
+  MINOR for a new principle or materially expanded guidance, PATCH for
+  wording/clarity fixes that don't change enforced behavior.
+- **Compliance review**: Every PR is expected to self-check against the
+  Core Principles above before requesting review; the Constitution Check
+  gate in `plan.md` is where this is made explicit for planned features.
+
+**Version**: 1.0.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-07-21
