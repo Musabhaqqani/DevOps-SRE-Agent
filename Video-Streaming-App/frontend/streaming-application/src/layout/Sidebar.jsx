@@ -1,10 +1,16 @@
 import React from "react";
-import { LibraryIcon, UploadCloudIcon } from "../components/icons";
+import { AlertTriangleIcon, LibraryIcon, UploadCloudIcon } from "../components/icons";
 import { useUploads } from "../context/useUploads";
 
 const NAV_ITEMS = [
   { key: "library", label: "Library", description: "Browse ready assets", icon: LibraryIcon },
   { key: "uploads", label: "Uploads", description: "Live pipeline status", icon: UploadCloudIcon },
+  {
+    key: "incidents",
+    label: "Incidents",
+    description: "Autonomous RCA & fixes",
+    icon: AlertTriangleIcon,
+  },
 ];
 
 const Sidebar = ({ route, onNavigate }) => {

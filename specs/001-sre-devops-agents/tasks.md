@@ -53,31 +53,31 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 ### Backend foundation
 
-- [ ] T008 Configure pytest in `agents-service/pyproject.toml` (`[tool.pytest.ini_options]`) and create `agents-service/tests/conftest.py` with fixtures for a test DB session and a fake Redis
-- [ ] T009 Create SQLAlchemy engine/session setup in `agents-service/app/integrations/db.py` (Neon Postgres, parameterized queries only per Constitution Principle I)
-- [ ] T010 [P] Create SQLAlchemy models for `Incident`, `AlertSignal`, `Sandbox`, `FixProposal`, `PullRequest`, `KnowledgeBaseEntry`, `Deployment` in `agents-service/app/models/` per data-model.md's field tables (all `timestamptz`, never timezone-naive)
-- [ ] T011 Create the initial migration (Alembic or SQLAlchemy metadata create-all, per T002's chosen tooling) for all Phase-2 tables in `agents-service/app/models/migrations/`
-- [ ] T012 [P] Unit test: `Incident.status` transitions only follow the state diagram in data-model.md — invalid transitions raise, in `agents-service/tests/unit/test_incident_state_machine.py`
-- [ ] T013 Implement the incident state machine in `agents-service/app/orchestration/incident_workflow.py` enforcing exactly the transition graph in data-model.md (received→analyzing→fix_proposed→validating→pr_raised→reviewed→deploying→resolved/escalated, plus the failure-loop edges) — this is what T012 tests against
-- [ ] T014 Create Redis Streams producer/consumer wrapper in `agents-service/app/orchestration/event_bus.py` (`incidents:events` stream, consumer groups for at-least-once, resumable delivery per Constitution Principle IV)
-- [ ] T015 [P] Integration test: an event published to `event_bus.py` is durably readable by a new consumer group after a simulated worker restart, in `agents-service/tests/integration/test_event_bus_resumability.py`
-- [ ] T016 Create the FastAPI app entrypoint in `agents-service/app/main.py` wiring routers, DB session lifecycle, and Redis connection startup/shutdown hooks
-- [ ] T017 [P] Create the Graphify SDK wrapper skeleton in `agents-service/app/knowledge_base/graphify_client.py` — builds/loads the codebase graph from a Video-Streaming-App checkout at startup (research.md §1); connection/load only, no query methods yet
-- [ ] T018 [P] Create the ephemeral sandbox provisioner skeleton in `agents-service/app/sandbox/provisioner.py` using the Docker SDK for Python, reading `SANDBOX_EXECUTION_TARGET`/`DOCKER_HOST` per contracts/aws-infra.md — provision/tear-down only, no fix-application logic yet
-- [ ] T019 [P] Create the GitHub client wrapper in `agents-service/app/integrations/github_client.py` using PyGithub, authenticated as a scoped GitHub App/PAT with `contents:write` + `pull_requests:write` only (research.md §5) — no push-to-protected-branch capability by construction
+- [X] T008 Configure pytest in `agents-service/pyproject.toml` (`[tool.pytest.ini_options]`) and create `agents-service/tests/conftest.py` with fixtures for a test DB session and a fake Redis
+- [X] T009 Create SQLAlchemy engine/session setup in `agents-service/app/integrations/db.py` (Neon Postgres, parameterized queries only per Constitution Principle I)
+- [X] T010 [P] Create SQLAlchemy models for `Incident`, `AlertSignal`, `Sandbox`, `FixProposal`, `PullRequest`, `KnowledgeBaseEntry`, `Deployment` in `agents-service/app/models/` per data-model.md's field tables (all `timestamptz`, never timezone-naive)
+- [X] T011 Create the initial migration (Alembic or SQLAlchemy metadata create-all, per T002's chosen tooling) for all Phase-2 tables in `agents-service/app/models/migrations/`
+- [X] T012 [P] Unit test: `Incident.status` transitions only follow the state diagram in data-model.md — invalid transitions raise, in `agents-service/tests/unit/test_incident_state_machine.py`
+- [X] T013 Implement the incident state machine in `agents-service/app/orchestration/incident_workflow.py` enforcing exactly the transition graph in data-model.md (received→analyzing→fix_proposed→validating→pr_raised→reviewed→deploying→resolved/escalated, plus the failure-loop edges) — this is what T012 tests against
+- [X] T014 Create Redis Streams producer/consumer wrapper in `agents-service/app/orchestration/event_bus.py` (`incidents:events` stream, consumer groups for at-least-once, resumable delivery per Constitution Principle IV)
+- [X] T015 [P] Integration test: an event published to `event_bus.py` is durably readable by a new consumer group after a simulated worker restart, in `agents-service/tests/integration/test_event_bus_resumability.py`
+- [X] T016 Create the FastAPI app entrypoint in `agents-service/app/main.py` wiring routers, DB session lifecycle, and Redis connection startup/shutdown hooks
+- [X] T017 [P] Create the Graphify SDK wrapper skeleton in `agents-service/app/knowledge_base/graphify_client.py` — builds/loads the codebase graph from a Video-Streaming-App checkout at startup (research.md §1); connection/load only, no query methods yet
+- [X] T018 [P] Create the ephemeral sandbox provisioner skeleton in `agents-service/app/sandbox/provisioner.py` using the Docker SDK for Python, reading `SANDBOX_EXECUTION_TARGET`/`DOCKER_HOST` per contracts/aws-infra.md — provision/tear-down only, no fix-application logic yet
+- [X] T019 [P] Create the GitHub client wrapper in `agents-service/app/integrations/github_client.py` using PyGithub, authenticated as a scoped GitHub App/PAT with `contents:write` + `pull_requests:write` only (research.md §5) — no push-to-protected-branch capability by construction
 
 ### Frontend foundation
 
-- [ ] T020 [P] Configure Vitest + React Testing Library in `Video-Streaming-App/frontend/streaming-application` (`vite.config.js` test block, `src/setupTests.js`) — this is Foundational per the Constitution Check gap, required before any component work
-- [ ] T021 [P] Create `Video-Streaming-App/frontend/streaming-application/src/lib/incidentPipeline.js` mirroring `lib/pipeline.js` — maps incident `status` values to stepper stages
-- [ ] T022 [P] Unit test for `incidentPipeline.js` stage-mapping logic in `Video-Streaming-App/frontend/streaming-application/src/__tests__/incidentPipeline.test.js`
-- [ ] T023 [P] Add one new icon (incidents/alert) in `Video-Streaming-App/frontend/streaming-application/src/components/icons.jsx`
-- [ ] T024 Add `"incidents"` to `VALID_ROUTES` in `Video-Streaming-App/frontend/streaming-application/src/lib/useHashRoute.js`, one new `NAV_ITEMS` entry in `src/layout/Sidebar.jsx`, and `PAGE_META["incidents"]` in `src/layout/AppShell.jsx`
+- [X] T020 [P] Configure Vitest + React Testing Library in `Video-Streaming-App/frontend/streaming-application` (`vite.config.js` test block, `src/setupTests.js`) — this is Foundational per the Constitution Check gap, required before any component work
+- [X] T021 [P] Create `Video-Streaming-App/frontend/streaming-application/src/lib/incidentPipeline.js` mirroring `lib/pipeline.js` — maps incident `status` values to stepper stages
+- [X] T022 [P] Unit test for `incidentPipeline.js` stage-mapping logic in `Video-Streaming-App/frontend/streaming-application/src/__tests__/incidentPipeline.test.js`
+- [X] T023 [P] Add one new icon (incidents/alert) in `Video-Streaming-App/frontend/streaming-application/src/components/icons.jsx`
+- [X] T024 Add `"incidents"` to `VALID_ROUTES` in `Video-Streaming-App/frontend/streaming-application/src/lib/useHashRoute.js`, one new `NAV_ITEMS` entry in `src/layout/Sidebar.jsx`, and `PAGE_META["incidents"]` in `src/layout/AppShell.jsx`
 
 ### CI gate
 
-- [ ] T025 Create `.github/workflows/agents-service-ci.yml` running ruff + pytest on every PR touching `agents-service/**`, failing the build on lint errors or red tests (Constitution Principle II)
-- [ ] T026 [P] Extend frontend CI (new workflow or existing lint step) to run `npm run lint` + `vitest run` on every PR touching `Video-Streaming-App/frontend/streaming-application/**`
+- [X] T025 Create `.github/workflows/agents-service-ci.yml` running ruff + pytest on every PR touching `agents-service/**`, failing the build on lint errors or red tests (Constitution Principle II)
+- [X] T026 [P] Extend frontend CI (new workflow or existing lint step) to run `npm run lint` + `vitest run` on every PR touching `Video-Streaming-App/frontend/streaming-application/**`
 
 **Checkpoint**: `docker compose up --build` boots a real FastAPI app with working DB/Redis connections; `pytest` (backend) and `vitest run` (frontend) both pass with the tests written so far; CI enforces both. Nothing incident-specific works yet — this is the verifiable foundation the user asked to land before agent logic.
 

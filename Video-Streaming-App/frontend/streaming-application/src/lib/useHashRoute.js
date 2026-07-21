@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const VALID_ROUTES = ["library", "uploads"];
+const VALID_ROUTES = ["library", "uploads", "incidents"];
 
 const parseRoute = () => {
   const hash = window.location.hash.replace(/^#\/?/, "");
