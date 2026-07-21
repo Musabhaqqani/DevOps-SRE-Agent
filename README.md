@@ -1,35 +1,47 @@
 # Architecture: Autonomous SRE & DevOps Incident Response Agents
 
-This diagram is a redrawn, typeset version of the system design supplied
-when this feature was specified. The flow and every label are preserved;
-see [spec.md](./spec.md) for the requirements each step satisfies and
-[plan.md](./plan.md) / [research.md](./research.md) for the technical
-decisions behind each component.
+A redrawn, typeset version of the system design supplied when this feature
+was specified — same nodes, same flow, same labels. It's laid out
+top-to-bottom (the pipeline's natural read order), color-coded by stage,
+and every node links to the spec/contract section that defines it — click
+a node to jump straight to its requirements. See [spec.md](./spec.md) for
+what each step must do and [plan.md](./plan.md) / [research.md](./research.md)
+for how it's built.
 
 ```mermaid
-flowchart LR
-    Client["Client<br/>CRUD app for now —<br/>Live streaming / streaming application"]
-    Gateway["API Gateway"]
-    SigNoz["SigNoz<br/>Monitors Client"]
-    Webhook["Webhook<br/>Queues the issue +<br/>Provisions sandbox"]
-    Queue["Message Queue /<br/>Event Bus"]
-    MCP["SigNoz MCP<br/>For logs"]
-    Fixer["RCA + Fixer"]
-    KB(("Knowledge Base<br/>Graphify"))
-    Sandbox["Sandbox Validation"]
-    PR["Raises PR<br/>on Git"]
-    Reviewer["Reviewer Agent"]
+flowchart TD
+    classDef ingress fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#e0f2fe;
+    classDef queue fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#e0e7ff;
+    classDef rca fill:#4c1d95,stroke:#c084fc,stroke-width:2px,color:#f3e8ff;
+    classDef fixer fill:#155e75,stroke:#22d3ee,stroke-width:2px,color:#cffafe;
+    classDef kb fill:#78350f,stroke:#fbbf24,stroke-width:3px,color:#fef3c7;
+    classDef validate fill:#7c2d12,stroke:#fb923c,stroke-width:2px,color:#ffedd5;
+    classDef review fill:#14532d,stroke:#4ade80,stroke-width:2px,color:#dcfce7;
+    classDef deploy fill:#134e4a,stroke:#2dd4bf,stroke-width:2px,color:#ccfbf1;
+
+    Client["Client<br/>Video-Streaming-App<br/>(CRUD + streaming)"]:::ingress
+    Gateway["API Gateway"]:::ingress
+    SigNoz["SigNoz<br/>Monitors Client"]:::ingress
+    Webhook["Webhook<br/>Queues the issue +<br/>Provisions sandbox"]:::ingress
+    Queue["Message Queue / Event Bus"]:::queue
 
     subgraph RCA["RCA Agent"]
-        direction TB
-        LogAgent["Log Agent"]
-        ContextAgent["Context Agent"]
-        DepAgent["Dependency Agent"]
+        direction LR
+        LogAgent["Log Agent"]:::rca
+        ContextAgent["Context Agent"]:::rca
+        DepAgent["Dependency Agent"]:::rca
     end
 
+    MCP["SigNoz MCP<br/>for logs"]:::fixer
+    Fixer["RCA + Fixer"]:::fixer
+    KB(("Knowledge Base<br/>Graphify")):::kb
+    Sandbox["Sandbox Validation"]:::validate
+    PR["Raises PR on Git"]:::review
+    Reviewer["Reviewer Agent"]:::review
+
     subgraph WatchDog["WatchDog Agent"]
-        direction TB
-        GHA["GitHub Actions"]
+        direction LR
+        GHA["GitHub Actions"]:::deploy
     end
 
     Client -->|CRUD requests| Gateway
@@ -44,15 +56,35 @@ flowchart LR
     Fixer --> KB
     KB --> Fixer
     Fixer --> Sandbox
-    Sandbox -->|Failure| Fixer
     Sandbox --> PR
     PR --> Reviewer
-    Reviewer -->|Feedback Notes| Fixer
     Reviewer -->|Update KB if Approved| KB
     Reviewer -->|Triggers| WatchDog
-    WatchDog -->|"Deployment failure caused<br/>by configurations etc"| Fixer
-    WatchDog -.->|"Deployment failure caused<br/>by revised code"| Queue
+
+    Sandbox -.->|Failure| Fixer
+    Reviewer -.->|Feedback Notes| Fixer
+    WatchDog -.->|"Deployment failure caused<br/>by configurations etc"| Fixer
+    WatchDog ==>|"Deployment failure caused<br/>by revised code"| Queue
+
+    style RCA fill:#2e1065,stroke:#a78bfa,stroke-width:2px
+    style WatchDog fill:#042f2e,stroke:#2dd4bf,stroke-width:2px
+
+    click Webhook "./contracts/signoz-webhook.md" "SigNoz webhook contract"
+    click Fixer "./spec.md" "RCA + Fixer — FR-008, FR-009"
+    click KB "./research.md" "Knowledge Base — Graphify (research.md §1)"
+    click Sandbox "./data-model.md" "Sandbox — FR-004, FR-010–FR-012"
+    click PR "./data-model.md" "Pull Request entity"
+    click Reviewer "./data-model.md" "Reviewer Agent — FR-015–FR-017"
+    click WatchDog "./contracts/watchdog-callback.md" "WatchDog callback contract"
 ```
+
+> Color key: **blue** = ingress/intake, **indigo** = queue, **purple** =
+> RCA sub-agents, **cyan** = fixer/knowledge-retrieval, **amber** =
+> knowledge base, **orange** = sandbox validation, **green** = PR/review,
+> **teal** = deploy. Dashed/thick arrows are the feedback loops (below).
+> Node clicks require a Mermaid-aware viewer (GitHub, VS Code preview,
+> Mermaid Live Editor); plain markdown viewers still show the diagram, just
+> without the links.
 
 ## Component reference
 
@@ -87,8 +119,9 @@ flowchart LR
   Fixer): environment/config-caused deploy failures skip a full RCA
   re-run and go straight back to the fixer (FR-021).
 - **Deployment failure caused by revised code** (WatchDog → Message
-  Queue): code-caused deploy failures re-open the original incident as a
-  brand-new cycle through the whole pipeline (FR-020).
+  Queue, drawn as the thick loop-back arrow): code-caused deploy failures
+  re-open the original incident as a brand-new cycle through the whole
+  pipeline (FR-020).
 
 The full incident state machine these loops drive is in
 [data-model.md](./data-model.md#incident).
