@@ -1,0 +1,80 @@
+name: Deploy to Dev
+
+on:
+  workflow_dispatch:
+    inputs:
+      deployment_id:
+        description: "Deployment row id (agents-service) this run reports back to"
+        required: true
+        type: string
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+      AGENTS_API_URL: ${{ vars.AGENTS_API_URL }}
+    defaults:
+      run:
+        working-directory: Video-Streaming-App
+    steps:
+      - name: Checkout Code
+        id: checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        id: install_dependencies
+        run: npm ci
+
+      - name: Run tests
+        id: run_tests
+        run: npm test --if-present
+
+      - name: Provision environment configuration
+        id: provision_environment
+        run: |
+          set -euo pipefail
+          test -n "${{ secrets.DEV_DATABASE_URL }}" || { echo "Missing DEV_DATABASE_URL secret"; exit 1; }
+
+      - name: Deploy to dev environment
+        id: deploy_to_dev
+        run: |
+          echo "Deploying merged change to the dev environment."
+          echo "(placeholder — infra/ (Terraform, dev hosting target) is a separate, not-yet-built phase of this feature)"
+
+      - name: Report deployment result
+        if: always()
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          INSTALL_OUTCOME: ${{ steps.install_dependencies.outcome }}
+          TEST_OUTCOME: ${{ steps.run_tests.outcome }}
+          PROVISION_OUTCOME: ${{ steps.provision_environment.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy_to_dev.outcome }}
+        run: |
+          set -uo pipefail
+
+          FAILED_STEP=""
+          if [ "$CHECKOUT_OUTCOME" = "failure" ]; then
+            FAILED_STEP="checkout"
+          elif [ "$INSTALL_OUTCOME" = "failure" ]; then
+            FAILED_STEP="install_dependencies"
+          elif [ "$TEST_OUTCOME" = "failure" ]; then
+            FAILED_STEP="run_tests"
+          elif [ "$PROVISION_OUTCOME" = "failure" ]; then
+            FAILED_STEP="provision_environment"
+          elif [ "$DEPLOY_OUTCOME" = "failure" ]; then
+            FAILED_STEP="deploy_to_dev"
+          fi
+
+          if [ -z "$FAILED_STEP" ]; then
+            BODY=$(printf '{"deployment_id":"%s","github_actions_run_id":"%s","status":"succeeded"}' \
+              "$DEPLOYMENT_ID" "$GITHUB_RUN_ID")
+          else
+            BODY=$(printf '{"deployment_id":"%s","github_actions_run_id":"%s","status":"failed","failed_step":"%s"}' \
+              "$DEPLOYMENT_ID" "$GITHUB_RUN_ID" "$FAILED_STEP")
+          fi
+
+          curl -fsS -X POST "$AGENTS_API_URL/callbacks/deployment-result" \
+            -H "Authorization: Bearer ${{ secrets.WATCHDOG_CALLBACK_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d "$BODY"

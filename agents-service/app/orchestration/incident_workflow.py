@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from app.models.incident import Incident
+from app.models.incident_state_transition import IncidentStateTransition
 
 # Exactly the transition graph in data-model.md. `escalated` is only reachable
 # from `validating`/`reviewed`, the two points where `attempt_count` is
@@ -25,6 +26,20 @@ class InvalidTransitionError(ValueError):
         self.target = target
 
 
+def initialize(incident: Incident) -> None:
+    """Sets the starting `received` status and records it in the
+    state-transition audit trail (FR-023) — `transition()` only records the
+    edges it walks, so the initial state needs its own explicit record. Sets
+    `status` explicitly rather than relying on it: the column's ORM-level
+    default is only applied at flush time, so `incident.status` would
+    otherwise still read `None` here. Call once, right after an Incident is
+    created."""
+    incident.status = "received"
+    incident.state_transitions.append(
+        IncidentStateTransition(status="received", at=datetime.now(UTC))
+    )
+
+
 def transition(incident: Incident, target: str) -> None:
     """Move `incident` to `target`, raising InvalidTransitionError if that edge
     isn't in the state diagram (FR-023 — no other transition is valid)."""
@@ -35,6 +50,7 @@ def transition(incident: Incident, target: str) -> None:
     now = datetime.now(UTC)
     incident.status = target
     incident.updated_at = now
+    incident.state_transitions.append(IncidentStateTransition(status=target, at=now))
     if target == "escalated":
         incident.escalated_at = now
     elif target == "resolved":

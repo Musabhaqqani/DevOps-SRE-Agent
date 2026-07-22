@@ -91,31 +91,31 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 ### Tests for User Story 1
 
-- [ ] T027 [P] [US1] Contract test: valid signature + code-related tag → `202`, Incident created, event enqueued, in `agents-service/tests/contract/test_signoz_webhook.py`
-- [ ] T028 [P] [US1] Contract test: valid signature + non-code-related tag → `200`, no Incident created, in `agents-service/tests/contract/test_signoz_webhook.py`
-- [ ] T029 [P] [US1] Contract test: invalid/missing signature → `401`, nothing persisted, in `agents-service/tests/contract/test_signoz_webhook.py`
-- [ ] T030 [P] [US1] Contract test: second alert for the same `service` within the dedup window while an Incident is open → `202` with `deduplicated: true`, no second Incident row, in `agents-service/tests/contract/test_signoz_webhook.py`
-- [ ] T031 [P] [US1] Integration test: full incident cycle against a fake SigNoz alert + fake sandbox — Incident reaches `validating` with `validation_result: passed` in one attempt, in `agents-service/tests/integration/test_rca_fix_cycle.py`
-- [ ] T032 [P] [US1] Integration test: a fix that fails sandbox validation triggers a revised attempt (attempt_number increments, prior `validation_notes` reach the fixer), capped at 3 attempts then escalated, in `agents-service/tests/integration/test_rca_retry_and_escalation.py`
-- [ ] T033 [P] [US1] Integration test: a fix that reduces test coverage of the failing scenario is rejected as `failed_coverage_reduction`, not accepted as validated, in `agents-service/tests/integration/test_sandbox_coverage_guard.py`
-- [ ] T034 [P] [US1] Component test: `IncidentsPage`/`IncidentPipelineStepper` render each known incident status correctly and never fabricate a status not present in the fetched data, in `Video-Streaming-App/frontend/streaming-application/src/__tests__/IncidentPipelineStepper.test.jsx`
+- [X] T027 [P] [US1] Contract test: valid signature + code-related tag → `202`, Incident created, event enqueued, in `agents-service/tests/contract/test_signoz_webhook.py`
+- [X] T028 [P] [US1] Contract test: valid signature + non-code-related tag → `200`, no Incident created, in `agents-service/tests/contract/test_signoz_webhook.py`
+- [X] T029 [P] [US1] Contract test: invalid/missing signature → `401`, nothing persisted, in `agents-service/tests/contract/test_signoz_webhook.py`
+- [X] T030 [P] [US1] Contract test: second alert for the same `service` within the dedup window while an Incident is open → `202` with `deduplicated: true`, no second Incident row, in `agents-service/tests/contract/test_signoz_webhook.py`
+- [X] T031 [P] [US1] Integration test: full incident cycle against a fake SigNoz alert + fake sandbox — Incident reaches `validating` with `validation_result: passed` in one attempt, in `agents-service/tests/integration/test_rca_fix_cycle.py`
+- [X] T032 [P] [US1] Integration test: a fix that fails sandbox validation triggers a revised attempt (attempt_number increments, prior `validation_notes` reach the fixer), capped at 3 attempts then escalated, in `agents-service/tests/integration/test_rca_retry_and_escalation.py`
+- [X] T033 [P] [US1] Integration test: a fix that reduces test coverage of the failing scenario is rejected as `failed_coverage_reduction`, not accepted as validated, in `agents-service/tests/integration/test_sandbox_coverage_guard.py`
+- [X] T034 [P] [US1] Component test: `IncidentsPage`/`IncidentPipelineStepper` render each known incident status correctly and never fabricate a status not present in the fetched data, in `Video-Streaming-App/frontend/streaming-application/src/__tests__/IncidentPipelineStepper.test.jsx`
 
 ### Implementation for User Story 1
 
-- [ ] T035 [US1] Implement `POST /webhooks/signoz` in `agents-service/app/api/webhook.py`: HMAC signature verification (research.md §9), request validation, Alert Signal persistence, code-related-tag gate (FR-001), dedup-window lookup against open Incidents for the same `service` (FR-022), Incident creation + event enqueue (FR-002, FR-003) — implements contracts/signoz-webhook.md and satisfies T027–T030
-- [ ] T036 [US1] Implement sandbox lifecycle (provision from the incident's source commit, checkout, teardown) in `agents-service/app/sandbox/provisioner.py`, building on the T018 skeleton (FR-004)
-- [ ] T037 [P] [US1] Implement the SigNoz log-retrieval client in `agents-service/app/integrations/signoz_client.py` (FR-005)
-- [ ] T038 [P] [US1] Implement the Log Agent in `agents-service/app/agents/rca/log_agent.py` — gathers log evidence for the incident's service/timeframe via `signoz_client.py` (FR-005)
-- [ ] T039 [P] [US1] Implement the Context Agent in `agents-service/app/agents/rca/context_agent.py` — queries `graphify_client.py` for the affected component's code/service context (FR-006)
-- [ ] T040 [P] [US1] Implement the Dependency Agent in `agents-service/app/agents/rca/dependency_agent.py` — queries `graphify_client.py` for upstream/downstream dependencies (FR-007)
-- [ ] T041 [US1] Implement incident-history query methods in `agents-service/app/knowledge_base/incident_history.py` — retrieves prior similar incidents from the Knowledge Base Entry table for reuse in RCA (FR-008, feeds SC-005)
-- [ ] T042 [US1] Implement the RCA+Fixer LangGraph orchestrator in `agents-service/app/agents/fixer.py`: combines Log/Context/Dependency Agent output + incident history into a root cause hypothesis (FR-008), produces a concrete Fix Proposal diff (FR-009), and on sandbox-validation failure, resubmits a revised fix using the failure detail (FR-012)
-- [ ] T043 [US1] Implement sandbox validation in `agents-service/app/sandbox/validator.py`: applies the Fix Proposal diff in the sandbox, confirms the original failure no longer reproduces, runs the full test suite, and rejects fixes that reduce test coverage of the failing scenario (FR-010, FR-011) — satisfies T031, T033
-- [ ] T044 [US1] Wire the incident workflow state machine (T013) to the Fixer/Validator cycle: `received → analyzing → fix_proposed → validating`, with the `validating --fail--> fix_proposed` loop capped at `attempt_count < 3` and an `escalated` transition + on-call notification when the cap is reached (FR-012, FR-013, FR-025) — satisfies T032
-- [ ] T045 [US1] Implement `GET /incidents` and `GET /incidents/:id` in `agents-service/app/api/incidents.py` per contracts/incidents-api.md, including `state_history` and linked Fix Proposals — meets the p95 < 500ms polling budget (Constitution Principle IV)
-- [ ] T046 [P] [US1] Create `Video-Streaming-App/frontend/streaming-application/src/context/IncidentsContext.jsx` and `src/context/useIncidents.js` mirroring `UploadsContext.jsx`/`useUploads.js`, polling `GET /incidents` adaptively (active vs. resolved/escalated, per `isActiveIncident`)
-- [ ] T047 [US1] Create `Video-Streaming-App/frontend/streaming-application/src/components/IncidentPipelineStepper.jsx` — incident-lifecycle variant of `PipelineStepper.jsx`, driven only by real fetched state (Constitution Principle III) — satisfies T034
-- [ ] T048 [US1] Create `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx` mirroring `UploadsPage.jsx`, listing incidents and rendering `IncidentPipelineStepper` for the selected incident's detail, with explicit empty/loading/error states (Constitution Principle III)
+- [X] T035 [US1] Implement `POST /webhooks/signoz` in `agents-service/app/api/webhook.py`: HMAC signature verification (research.md §9), request validation, Alert Signal persistence, code-related-tag gate (FR-001), dedup-window lookup against open Incidents for the same `service` (FR-022), Incident creation + event enqueue (FR-002, FR-003) — implements contracts/signoz-webhook.md and satisfies T027–T030
+- [X] T036 [US1] Implement sandbox lifecycle (provision from the incident's source commit, checkout, teardown) in `agents-service/app/sandbox/provisioner.py`, building on the T018 skeleton (FR-004)
+- [X] T037 [P] [US1] Implement the SigNoz log-retrieval client in `agents-service/app/integrations/signoz_client.py` (FR-005)
+- [X] T038 [P] [US1] Implement the Log Agent in `agents-service/app/agents/rca/log_agent.py` — gathers log evidence for the incident's service/timeframe via `signoz_client.py` (FR-005)
+- [X] T039 [P] [US1] Implement the Context Agent in `agents-service/app/agents/rca/context_agent.py` — queries `graphify_client.py` for the affected component's code/service context (FR-006)
+- [X] T040 [P] [US1] Implement the Dependency Agent in `agents-service/app/agents/rca/dependency_agent.py` — queries `graphify_client.py` for upstream/downstream dependencies (FR-007)
+- [X] T041 [US1] Implement incident-history query methods in `agents-service/app/knowledge_base/incident_history.py` — retrieves prior similar incidents from the Knowledge Base Entry table for reuse in RCA (FR-008, feeds SC-005)
+- [X] T042 [US1] Implement the RCA+Fixer LangGraph orchestrator in `agents-service/app/agents/fixer.py`: combines Log/Context/Dependency Agent output + incident history into a root cause hypothesis (FR-008), produces a concrete Fix Proposal diff (FR-009), and on sandbox-validation failure, resubmits a revised fix using the failure detail (FR-012)
+- [X] T043 [US1] Implement sandbox validation in `agents-service/app/sandbox/validator.py`: applies the Fix Proposal diff in the sandbox, confirms the original failure no longer reproduces, runs the full test suite, and rejects fixes that reduce test coverage of the failing scenario (FR-010, FR-011) — satisfies T031, T033
+- [X] T044 [US1] Wire the incident workflow state machine (T013) to the Fixer/Validator cycle: `received → analyzing → fix_proposed → validating`, with the `validating --fail--> fix_proposed` loop capped at `attempt_count < 3` and an `escalated` transition + on-call notification when the cap is reached (FR-012, FR-013, FR-025) — satisfies T032
+- [X] T045 [US1] Implement `GET /incidents` and `GET /incidents/:id` in `agents-service/app/api/incidents.py` per contracts/incidents-api.md, including `state_history` and linked Fix Proposals — meets the p95 < 500ms polling budget (Constitution Principle IV)
+- [X] T046 [P] [US1] Create `Video-Streaming-App/frontend/streaming-application/src/context/IncidentsContext.jsx` and `src/context/useIncidents.js` mirroring `UploadsContext.jsx`/`useUploads.js`, polling `GET /incidents` adaptively (active vs. resolved/escalated, per `isActiveIncident`)
+- [X] T047 [US1] Create `Video-Streaming-App/frontend/streaming-application/src/components/IncidentPipelineStepper.jsx` — incident-lifecycle variant of `PipelineStepper.jsx`, driven only by real fetched state (Constitution Principle III) — satisfies T034
+- [X] T048 [US1] Create `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx` mirroring `UploadsPage.jsx`, listing incidents and rendering `IncidentPipelineStepper` for the selected incident's detail, with explicit empty/loading/error states (Constitution Principle III)
 
 **Checkpoint**: User Story 1 is independently functional and testable — quickstart.md steps 1–3 pass end-to-end (alert in, validated Fix Proposal out), including the 3-attempt retry/escalation path, without User Story 2 or 3 existing yet.
 
@@ -129,20 +129,20 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 ### Tests for User Story 2
 
-- [ ] T049 [P] [US2] Integration test: a passed Fix Proposal results in a PR whose description contains the incident ID, root cause summary, and RCA evidence, in `agents-service/tests/integration/test_pr_creation.py`
-- [ ] T050 [P] [US2] Integration test: Reviewer Agent approval records `review_decision: approved` + rationale and triggers a Knowledge Base write of the confirmed root cause/fix/outcome, in `agents-service/tests/integration/test_reviewer_approval.py`
-- [ ] T051 [P] [US2] Integration test: Reviewer Agent rejection records `review_decision: rejected` + `feedback_notes`, and a new Fix Proposal (`attempt_number + 1`) is generated consuming those notes, subject to the 3-attempt cap, in `agents-service/tests/integration/test_reviewer_rejection.py`
-- [ ] T052 [P] [US2] Contract test: `state_history` on `GET /incidents/:id` shows `reviewed → fix_proposed` on rejection and never an invalid transition, in `agents-service/tests/contract/test_incidents_api.py`
+- [X] T049 [P] [US2] Integration test: a passed Fix Proposal results in a PR whose description contains the incident ID, root cause summary, and RCA evidence, in `agents-service/tests/integration/test_pr_creation.py`
+- [X] T050 [P] [US2] Integration test: Reviewer Agent approval records `review_decision: approved` + rationale and triggers a Knowledge Base write of the confirmed root cause/fix/outcome, in `agents-service/tests/integration/test_reviewer_approval.py`
+- [X] T051 [P] [US2] Integration test: Reviewer Agent rejection records `review_decision: rejected` + `feedback_notes`, and a new Fix Proposal (`attempt_number + 1`) is generated consuming those notes, subject to the 3-attempt cap, in `agents-service/tests/integration/test_reviewer_rejection.py`
+- [X] T052 [P] [US2] Contract test: `state_history` on `GET /incidents/:id` shows `reviewed → fix_proposed` on rejection and never an invalid transition, in `agents-service/tests/contract/test_incidents_api.py`
 
 ### Implementation for User Story 2
 
-- [ ] T053 [US2] Implement PR creation in `agents-service/app/integrations/github_client.py`: opens a PR for a validated Fix Proposal's diff with a description containing incident ID, root cause summary, and evidence (FR-014) — never pushes directly to a protected branch (FR-024)
-- [ ] T054 [US2] Implement the Reviewer Agent in `agents-service/app/agents/reviewer.py`: evaluates an open PR, records an approve/reject decision with written rationale (FR-015)
-- [ ] T055 [US2] Wire reviewer rejection feedback into the Fixer orchestrator (`agents-service/app/agents/fixer.py`): rejection notes flow back as revised-fix input, subject to the same `attempt_count < 3` cap as sandbox failures (FR-016, FR-013)
-- [ ] T056 [US2] Implement Knowledge Base write-on-approval in `agents-service/app/knowledge_base/incident_history.py`: on Reviewer approval, write the confirmed root cause, fix, and outcome as a new `incident_history` Knowledge Base Entry (FR-017)
-- [ ] T057 [US2] Extend the incident workflow state machine (T013/T044) with `validating → pr_raised → reviewed`, the `reviewed --reject--> fix_proposed` loop, and `reviewed --approve--> deploying` (data-model.md state diagram)
-- [ ] T058 [US2] Implement `POST /callbacks/deployment-result`'s incident-side prerequisite: ensure `PullRequest.merged_at` is set on merge, in `agents-service/app/api/callbacks.py` (groundwork consumed fully by US3, but the PR/merge record itself belongs to this story's data)
-- [ ] T059 [P] [US2] Surface `pull_request` (URL, review decision, rationale) in the `IncidentsPage`/`IncidentPipelineStepper` detail view in `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx`
+- [X] T053 [US2] Implement PR creation in `agents-service/app/integrations/github_client.py`: opens a PR for a validated Fix Proposal's diff with a description containing incident ID, root cause summary, and evidence (FR-014) — never pushes directly to a protected branch (FR-024)
+- [X] T054 [US2] Implement the Reviewer Agent in `agents-service/app/agents/reviewer.py`: evaluates an open PR, records an approve/reject decision with written rationale (FR-015)
+- [X] T055 [US2] Wire reviewer rejection feedback into the Fixer orchestrator (`agents-service/app/agents/fixer.py`): rejection notes flow back as revised-fix input, subject to the same `attempt_count < 3` cap as sandbox failures (FR-016, FR-013)
+- [X] T056 [US2] Implement Knowledge Base write-on-approval in `agents-service/app/knowledge_base/incident_history.py`: on Reviewer approval, write the confirmed root cause, fix, and outcome as a new `incident_history` Knowledge Base Entry (FR-017)
+- [X] T057 [US2] Extend the incident workflow state machine (T013/T044) with `validating → pr_raised → reviewed`, the `reviewed --reject--> fix_proposed` loop, and `reviewed --approve--> deploying` (data-model.md state diagram)
+- [X] T058 [US2] Implement `POST /callbacks/deployment-result`'s incident-side prerequisite: ensure `PullRequest.merged_at` is set on merge, in `agents-service/app/api/callbacks.py` (groundwork consumed fully by US3, but the PR/merge record itself belongs to this story's data)
+- [X] T059 [P] [US2] Surface `pull_request` (URL, review decision, rationale) in the `IncidentsPage`/`IncidentPipelineStepper` detail view in `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx`
 
 **Checkpoint**: User Stories 1 AND 2 both work independently — a validated fix reliably reaches an approved-or-rejected PR with the retry loop intact, without User Story 3 existing yet.
 
@@ -156,21 +156,21 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 ### Tests for User Story 3
 
-- [ ] T060 [P] [US3] Contract test: `status: succeeded` → Deployment marked `succeeded`, Incident reaches `resolved`, `resolved_at` set, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [ ] T061 [P] [US3] Contract test: `failed_step` matching a known build/test step → `code_caused`, Incident transitions `deploying → analyzing`, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [ ] T062 [P] [US3] Contract test: `failed_step` matching a known environment/secrets step → `config_caused`, Incident transitions `deploying → fix_proposed` directly, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [ ] T063 [P] [US3] Contract test: unknown `deployment_id` → `400`, no Incident state mutated; missing/invalid bearer token → `401`, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [ ] T064 [P] [US3] Integration test: a merged, approved PR triggers `deploy-dev.yml` without any manual step, in `agents-service/tests/integration/test_watchdog_autotrigger.py`
+- [X] T060 [P] [US3] Contract test: `status: succeeded` → Deployment marked `succeeded`, Incident reaches `resolved`, `resolved_at` set, in `agents-service/tests/contract/test_watchdog_callback.py`
+- [X] T061 [P] [US3] Contract test: `failed_step` matching a known build/test step → `code_caused`, Incident transitions `deploying → analyzing`, in `agents-service/tests/contract/test_watchdog_callback.py`
+- [X] T062 [P] [US3] Contract test: `failed_step` matching a known environment/secrets step → `config_caused`, Incident transitions `deploying → fix_proposed` directly, in `agents-service/tests/contract/test_watchdog_callback.py`
+- [X] T063 [P] [US3] Contract test: unknown `deployment_id` → `400`, no Incident state mutated; missing/invalid bearer token → `401`, in `agents-service/tests/contract/test_watchdog_callback.py`
+- [X] T064 [P] [US3] Integration test: a merged, approved PR triggers `deploy-dev.yml` without any manual step, in `agents-service/tests/integration/test_watchdog_autotrigger.py`
 
 ### Implementation for User Story 3
 
-- [ ] T065 [US3] Implement the WatchDog agent's deploy trigger in `agents-service/app/agents/watchdog.py`: on PR merge (detected via GitHub webhook or the merge-check in `github_client.py`), triggers `deploy-dev.yml` (FR-018)
-- [ ] T066 [US3] Create `.github/workflows/deploy-dev.yml`: builds/pushes the merged change, deploys to the dev environment, and calls back `POST /callbacks/deployment-result` with `status` and, on failure, `failed_step` — mirrors the existing `transcode.yml` → `/updateVideoStatus` pattern
-- [ ] T067 [US3] Implement `POST /callbacks/deployment-result` in `agents-service/app/api/callbacks.py`: bearer-token auth, request validation, Deployment persistence (FR-019) — satisfies T060, T063
-- [ ] T068 [US3] Implement failure classification in `agents-service/app/agents/watchdog.py`: maps `failed_step` to `code_caused` vs. `config_caused` per the known step-name table (research.md §6) — satisfies T061, T062
-- [ ] T069 [US3] Extend the incident workflow state machine (T013/T044/T057) with `deploying → resolved` (success), `deploying → analyzing` (code-caused failure, new RCA cycle, FR-020), and `deploying → fix_proposed` (config-caused failure, skips RCA, FR-021)
-- [ ] T070 [US3] Wire a fresh Sandbox provisioning call (via `sandbox/provisioner.py`) when a code-caused deployment failure reopens an incident into `analyzing`, against the currently-deployed failing commit (contracts/watchdog-callback.md)
-- [ ] T071 [P] [US3] Surface `deployment` status + failure classification in the `IncidentsPage` detail view in `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx`
+- [X] T065 [US3] Implement the WatchDog agent's deploy trigger in `agents-service/app/agents/watchdog.py`: on PR merge (detected via GitHub webhook or the merge-check in `github_client.py`), triggers `deploy-dev.yml` (FR-018)
+- [X] T066 [US3] Create `.github/workflows/deploy-dev.yml`: builds/pushes the merged change, deploys to the dev environment, and calls back `POST /callbacks/deployment-result` with `status` and, on failure, `failed_step` — mirrors the existing `transcode.yml` → `/updateVideoStatus` pattern
+- [X] T067 [US3] Implement `POST /callbacks/deployment-result` in `agents-service/app/api/callbacks.py`: bearer-token auth, request validation, Deployment persistence (FR-019) — satisfies T060, T063
+- [X] T068 [US3] Implement failure classification in `agents-service/app/agents/watchdog.py`: maps `failed_step` to `code_caused` vs. `config_caused` per the known step-name table (research.md §6) — satisfies T061, T062
+- [X] T069 [US3] Extend the incident workflow state machine (T013/T044/T057) with `deploying → resolved` (success), `deploying → analyzing` (code-caused failure, new RCA cycle, FR-020), and `deploying → fix_proposed` (config-caused failure, skips RCA, FR-021)
+- [X] T070 [US3] Wire a fresh Sandbox provisioning call (via `sandbox/provisioner.py`) when a code-caused deployment failure reopens an incident into `analyzing`, against the currently-deployed failing commit (contracts/watchdog-callback.md)
+- [X] T071 [P] [US3] Surface `deployment` status + failure classification in the `IncidentsPage` detail view in `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx`
 
 **Checkpoint**: All three user stories are independently functional. quickstart.md steps 1–6 pass end-to-end: alert → validated fix → reviewed PR → autonomous deploy → failure-aware routing → escalation on cap exhaustion.
 

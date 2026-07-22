@@ -13,6 +13,7 @@ dependencies = [
     "sqlalchemy>=2.0",
     "psycopg[binary]>=3.2",
     "docker>=7.1",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
@@ -37,6 +38,9 @@ src = ["app", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+# B008 flags `Depends(...)` in a default arg — that's the idiomatic FastAPI
+# dependency-injection pattern (fastapi/routing.py relies on it), not a bug.
+ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
