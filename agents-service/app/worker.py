@@ -7,22 +7,21 @@ from pathlib import Path
 import networkx as nx
 import redis.asyncio as redis
 
+from app.agents.devops_pipeline import DevOpsPipelineSimulator
 from app.agents.fixer import FixerOrchestrator, GeminiFixGenerator
 from app.agents.rca.context_agent import ContextAgent
 from app.agents.rca.dependency_agent import DependencyAgent
 from app.agents.rca.log_agent import LogAgent
-from app.agents.reviewer import ReviewerAgent
-from app.agents.watchdog import WatchDogAgent
 from app.integrations.db import get_session_factory
-from app.integrations.github_client import GitHubClient
 from app.integrations.signoz_client import SignozClient
 from app.knowledge_base.graphify_client import GraphifyClient
 from app.knowledge_base.incident_history import IncidentHistoryRepository
+from app.models.deployment import Deployment
 from app.models.incident import Incident
 from app.models.sandbox import Sandbox
 from app.orchestration.event_bus import EventBus
 from app.orchestration.incident_cycle import IncidentCycle
-from app.orchestration.review_cycle import ReviewCycle
+from app.orchestration.repo_factory import build_review_and_watchdog
 from app.sandbox.provisioner import DockerSandboxHandle, SandboxProvisioner
 from app.sandbox.validator import SandboxValidator
 
@@ -94,88 +93,79 @@ def _build_fix_generator() -> GeminiFixGenerator | None:
     return GeminiFixGenerator()
 
 
-def _build_review_and_watchdog(session) -> tuple[ReviewCycle | None, WatchDogAgent | None]:
-    """Builds the PR/review/deploy step against a real GitHub repo when a
-    GitHub App is configured; otherwise, unless explicitly disabled via
-    `USE_FAKE_GITHUB=false`, falls back to an in-process fake repo
-    (`scripts/local_fake_repo.py`) so `ReviewCycle`/`ReviewerAgent`/
-    `WatchDogAgent` still run for real — genuine approve/reject logic, KB
-    write, state transitions — with only the GitHub transport faked. This is
-    a local/manual-testing convenience only; it never runs in production
-    (GitHub App config is always present there)."""
-    owner = os.environ.get("GITHUB_OWNER")
-    repo_name = os.environ.get("GITHUB_REPO")
-    installation_id = os.environ.get("GITHUB_APP_INSTALLATION_ID")
-    base_branch = os.environ.get("DEPLOY_BASE_BRANCH", "main")
-    github_client = GitHubClient()
-
-    if owner and repo_name and installation_id:
-        repo = github_client.for_installation(int(installation_id)).get_repo(f"{owner}/{repo_name}")
-        logger.info("Using real GitHub repo %s/%s for PR/review/deploy", owner, repo_name)
-    elif os.environ.get("USE_FAKE_GITHUB", "true").lower() != "false":
-        from scripts.local_fake_repo import LocalFakeRepo
-
-        repo = LocalFakeRepo()
-        logger.info(
-            "GITHUB_OWNER/GITHUB_REPO/GITHUB_APP_INSTALLATION_ID not fully set — using an "
-            "in-process fake repo for PR/review/deploy (local testing only, USE_FAKE_GITHUB=true)"
-        )
-    else:
-        logger.info(
-            "GitHub App not configured and USE_FAKE_GITHUB=false — incidents will stop at "
-            "sandbox validation (no PR/review/deploy step)"
-        )
-        return None, None
-
-    review_cycle = ReviewCycle(
-        session,
-        github_client,
-        repo,
-        ReviewerAgent(),
-        IncidentHistoryRepository(session),
-        base_branch,
+def _build_incident_cycle(session, graphify_client: GraphifyClient) -> IncidentCycle:
+    fixer = FixerOrchestrator(
+        log_agent=LogAgent(SignozClient()),
+        context_agent=ContextAgent(graphify_client),
+        dependency_agent=DependencyAgent(graphify_client),
+        incident_history=IncidentHistoryRepository(session),
+        fix_generator=_build_fix_generator(),
     )
-    watchdog = WatchDogAgent(session, github_client, repo, ref=base_branch)
-    return review_cycle, watchdog
+    sandbox_factory = LiveSandboxFactory(SandboxProvisioner(), SOURCE_COMMIT_PLACEHOLDER)
+    review_cycle, _watchdog = build_review_and_watchdog(session)
+    return IncidentCycle(
+        session, fixer, SandboxValidator(), sandbox_factory, review_cycle=review_cycle
+    )
+
+
+async def _handle_incident_created(payload: dict, session, graphify_client: GraphifyClient) -> None:
+    incident_id = uuid.UUID(payload["incident_id"])
+    incident = session.get(Incident, incident_id)
+    if incident is None:
+        logger.warning("incident_created event for unknown incident %s", incident_id)
+        return
+
+    cycle = _build_incident_cycle(session, graphify_client)
+    logger.info("Running incident cycle for %s (%s)", incident.id, incident.service)
+    cycle.run(incident)
+    logger.info("Incident %s finished at status=%s", incident.id, incident.status)
+
+
+async def _handle_pr_rejected(payload: dict, session, graphify_client: GraphifyClient) -> None:
+    incident_id = uuid.UUID(payload["incident_id"])
+    incident = session.get(Incident, incident_id)
+    if incident is None:
+        logger.warning("pr_rejected event for unknown incident %s", incident_id)
+        return
+
+    cycle = _build_incident_cycle(session, graphify_client)
+    logger.info("Retrying incident %s after PR rejection", incident.id)
+    cycle.retry_after_rejection(incident, payload["feedback_notes"])
+    logger.info("Incident %s now at status=%s", incident.id, incident.status)
+
+
+async def _handle_pr_approved(payload: dict, session) -> None:
+    incident_id = uuid.UUID(payload["incident_id"])
+    deployment_id = uuid.UUID(payload["deployment_id"])
+    incident = session.get(Incident, incident_id)
+    deployment = session.get(Deployment, deployment_id)
+    if incident is None or deployment is None:
+        logger.warning("pr_approved event for unknown incident/deployment %s", payload)
+        return
+
+    logger.info("Running mock DevOps pipeline for incident %s", incident.id)
+    await DevOpsPipelineSimulator(session).run(incident, deployment)
+    logger.info("Incident %s finished at status=%s", incident.id, incident.status)
 
 
 async def _handle_event(event: dict, session_factory, graphify_client: GraphifyClient) -> None:
-    if event["event_type"] != "incident_created":
+    event_type = event["event_type"]
+    payload = event["payload"]
+    if event_type not in ("incident_created", "pr_rejected", "pr_approved"):
         return
 
-    incident_id = uuid.UUID(event["payload"]["incident_id"])
     session = session_factory()
     try:
-        incident = session.get(Incident, incident_id)
-        if incident is None:
-            logger.warning("incident_created event for unknown incident %s", incident_id)
-            return
-
-        fixer = FixerOrchestrator(
-            log_agent=LogAgent(SignozClient()),
-            context_agent=ContextAgent(graphify_client),
-            dependency_agent=DependencyAgent(graphify_client),
-            incident_history=IncidentHistoryRepository(session),
-            fix_generator=_build_fix_generator(),
-        )
-        sandbox_factory = LiveSandboxFactory(SandboxProvisioner(), SOURCE_COMMIT_PLACEHOLDER)
-        review_cycle, watchdog = _build_review_and_watchdog(session)
-        cycle = IncidentCycle(
-            session,
-            fixer,
-            SandboxValidator(),
-            sandbox_factory,
-            review_cycle=review_cycle,
-            watchdog=watchdog,
-        )
-
-        logger.info("Running incident cycle for %s (%s)", incident.id, incident.service)
-        cycle.run(incident)
+        if event_type == "incident_created":
+            await _handle_incident_created(payload, session, graphify_client)
+        elif event_type == "pr_rejected":
+            await _handle_pr_rejected(payload, session, graphify_client)
+        else:
+            await _handle_pr_approved(payload, session)
         session.commit()
-        logger.info("Incident %s finished at status=%s", incident.id, incident.status)
     except Exception:
         session.rollback()
-        logger.exception("Failed to process incident_created event for incident %s", incident_id)
+        logger.exception("Failed to process %s event: %s", event_type, payload)
     finally:
         session.close()
 

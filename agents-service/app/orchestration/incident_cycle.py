@@ -2,8 +2,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
-from app.agents.fixer import FixerOrchestrator
-from app.agents.watchdog import WatchDogAgent
+from app.agents.fixer import FixerOrchestrator, RootCauseAnalysis
 from app.integrations.notifier import OnCallNotifier
 from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
@@ -28,16 +27,19 @@ class SandboxFactory(Protocol):
 
 
 class IncidentCycle:
-    """Drives one incident from `received` through RCA, the Fixer, sandbox
-    validation, and — once `review_cycle` is supplied — the PR/review step,
-    to either a merged-and-deploying PR or escalation. Sandbox-validation
-    failures (FR-012) and reviewer rejections (FR-016) share a single
-    3-attempt cap (FR-013, data-model.md), and escalation fires the on-call
-    notification (FR-025).
+    """Drives one incident from `received` through RCA, the Fixer, and
+    sandbox validation, to either a raised PR (waiting on a human review
+    decision — see `review_cycle.py`) or escalation. Sandbox-validation
+    failures (FR-012) and reviewer rejections (FR-016, via
+    `retry_after_rejection`) share a single 3-attempt cap (FR-013,
+    data-model.md), and escalation fires the on-call notification (FR-025).
 
-    `review_cycle` is optional so this class still serves User Story 1 alone
-    (stops at `validating` on a pass, exactly as before) without requiring
-    User Story 2's PR/GitHub wiring to exist."""
+    Stops at `pr_raised` once `review_cycle` is supplied and a fix passes —
+    it does not merge or deploy itself. That only happens once a human
+    approves via the review UI (`app/api/pull_requests.py`), which is a
+    deliberate scope boundary, not a missing step: `review_cycle` is
+    optional so this class still serves User Story 1 alone (stops at
+    `validating` on a pass) without requiring the PR/GitHub wiring at all."""
 
     def __init__(
         self,
@@ -46,7 +48,6 @@ class IncidentCycle:
         validator: SandboxValidator,
         sandbox_factory: SandboxFactory,
         review_cycle: ReviewCycle | None = None,
-        watchdog: WatchDogAgent | None = None,
         notifier: OnCallNotifier | None = None,
         repro_command: str = "npm test",
     ) -> None:
@@ -55,7 +56,6 @@ class IncidentCycle:
         self._validator = validator
         self._sandbox_factory = sandbox_factory
         self._review_cycle = review_cycle
-        self._watchdog = watchdog
         self._notifier = notifier or OnCallNotifier()
         self._repro_command = repro_command
 
@@ -65,9 +65,28 @@ class IncidentCycle:
         incident.root_cause_summary = analysis.summary
         incident.evidence = analysis.evidence
         incident_workflow.transition(incident, "fix_proposed")
+        return self._run_attempt_loop(incident, analysis, previous_notes=None)
 
-        previous_notes: str | None = None
+    def retry_after_rejection(
+        self, incident: Incident, feedback_notes: str
+    ) -> FixProposal | PullRequest | None:
+        """Called after a human rejects a PR (FR-016): counts the rejection
+        against the shared attempt cap, and — if attempts remain — produces
+        a revised Fix Proposal using the reviewer's feedback and runs it
+        through sandbox validation again, exactly like a sandbox-validation
+        failure would. Returns `None` if this rejection exhausted the cap
+        (the incident is now `escalated`; there's nothing further to run)."""
+        if not self._register_failure(incident):
+            return None
+        incident_workflow.transition(incident, "fix_proposed")
+        analysis = RootCauseAnalysis(
+            summary=incident.root_cause_summary or "", evidence=incident.evidence or {}
+        )
+        return self._run_attempt_loop(incident, analysis, feedback_notes)
 
+    def _run_attempt_loop(
+        self, incident: Incident, analysis: RootCauseAnalysis, previous_notes: str | None
+    ) -> FixProposal | PullRequest:
         while True:
             attempt_number = incident.attempt_count + 1
             sandbox, handle = self._sandbox_factory.provision(incident)
@@ -102,16 +121,7 @@ class IncidentCycle:
             if self._review_cycle is None:
                 return fix_proposal
 
-            pull_request = self._review_cycle.raise_and_review(incident, fix_proposal)
-            if pull_request.review_decision == "approved":
-                if self._watchdog is not None:
-                    self._watchdog.deploy(incident, pull_request)
-                return pull_request
-
-            if not self._register_failure(incident):
-                return pull_request
-            previous_notes = pull_request.feedback_notes
-            incident_workflow.transition(incident, "fix_proposed")
+            return self._review_cycle.raise_pr(incident, fix_proposal)
 
     def _register_failure(self, incident: Incident) -> bool:
         """Increments the shared attempt counter (sandbox failures + reviewer

@@ -113,3 +113,22 @@ export const AlertTriangleIcon = (props) => (
     <path d="M12 16.5h.01" />
   </svg>
 );
+
+export const GitPullRequestIcon = (props) => (
+  <svg {...base(props)}>
+    <circle cx="6" cy="6" r="2.2" />
+    <circle cx="6" cy="18" r="2.2" />
+    <circle cx="18" cy="6" r="2.2" />
+    <path d="M6 8.2V15.8" />
+    <path d="M18 8.2v4.3a3 3 0 0 1-3 3h-3.5" />
+  </svg>
+);
+
+export const PipelineIcon = (props) => (
+  <svg {...base(props)}>
+    <rect x="2.5" y="10" width="4.5" height="4.5" rx="1" />
+    <rect x="9.75" y="10" width="4.5" height="4.5" rx="1" />
+    <rect x="17" y="10" width="4.5" height="4.5" rx="1" />
+    <path d="M7 12.25h2.75M14.25 12.25H17" />
+  </svg>
+);

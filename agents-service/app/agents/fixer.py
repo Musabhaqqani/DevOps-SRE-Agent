@@ -1,3 +1,4 @@
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from app.integrations.gemini_client import GeminiClient
 from app.knowledge_base.incident_history import IncidentHistoryRepository
 from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
+
+logger = logging.getLogger("agents_service.fixer")
 
 EVIDENCE_WINDOW = timedelta(hours=1)
 
@@ -270,9 +273,24 @@ class FixerOrchestrator:
         previous_attempt_notes: str | None = None,
         sandbox_handle: Any | None = None,
     ) -> FixProposal:
-        diff = self._fix_generator.propose_fix(
-            incident, analysis.evidence, previous_attempt_notes, sandbox_handle=sandbox_handle
-        )
+        try:
+            diff = self._fix_generator.propose_fix(
+                incident, analysis.evidence, previous_attempt_notes, sandbox_handle=sandbox_handle
+            )
+        except Exception:
+            # A FixGenerator failure (LLM API error, malformed response, ...)
+            # must not crash the whole incident cycle — that would leave the
+            # incident stuck forever, since the triggering event is still
+            # acked either way (worker.py). Degrade to an empty diff instead:
+            # sandbox validation will cleanly reject it as failed_repro
+            # (nothing to apply), which the normal retry/escalation loop
+            # already handles.
+            logger.exception(
+                "Fix generator failed for incident %s attempt %s — treating as a failed attempt",
+                incident.id,
+                attempt_number,
+            )
+            diff = f"# fix generation failed for {incident.service} (attempt {attempt_number})\n"
         return FixProposal(
             incident_id=incident.id,
             attempt_number=attempt_number,

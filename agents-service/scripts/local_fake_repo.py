@@ -62,6 +62,14 @@ class LocalFakeRepo:
         return pr
 
     def get_pull(self, number: int) -> LocalFakePullRequest:
+        # PRs are opened by agents-worker but approved/rejected/merged from a
+        # separate agents-api request — a different process, so a different
+        # LocalFakeRepo instance with no memory of the PR being created.
+        # That's fine: the real state of record is the `pull_requests` table
+        # in Postgres, not this in-memory fake, so lazily materializing a
+        # stub here (rather than KeyError-ing) is correct, not a shortcut.
+        if number not in self._pulls:
+            self._pulls[number] = LocalFakePullRequest(number, title="", body="", head="", base="")
         return self._pulls[number]
 
     def get_workflow(self, file_name: str) -> LocalFakeWorkflow:

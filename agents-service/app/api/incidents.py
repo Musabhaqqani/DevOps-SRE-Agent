@@ -99,6 +99,7 @@ def get_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
         ],
         "pull_request": (
             {
+                "id": str(pull_request.id),
                 "github_pr_url": pull_request.github_pr_url,
                 "review_decision": pull_request.review_decision,
                 "review_rationale": pull_request.review_rationale,
@@ -108,8 +109,10 @@ def get_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
         ),
         "deployment": (
             {
+                "id": str(deployment.id),
                 "status": deployment.status,
                 "failure_classification": deployment.failure_classification,
+                "pipeline_stages": deployment.pipeline_stages or [],
             }
             if deployment
             else None

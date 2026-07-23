@@ -2,7 +2,6 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from app.agents.reviewer import ReviewerAgent
 from app.integrations.github_client import GitHubClient, RepoHandle
 from app.knowledge_base.incident_history import IncidentHistoryRepository
 from app.models.fix_proposal import FixProposal
@@ -10,33 +9,38 @@ from app.models.incident import Incident
 from app.models.pull_request import PullRequest
 from app.orchestration import incident_workflow
 
+DEFAULT_APPROVAL_RATIONALE = "Approved via the review UI."
+
 
 class ReviewCycle:
-    """Raises a PR for a sandbox-validated Fix Proposal and runs it through
-    the Reviewer Agent (FR-014-FR-017): opens the PR with the incident's root
-    cause + evidence, records the review decision, and on approval writes the
-    Knowledge Base entry and merges it — driving the
-    `validating -> pr_raised -> reviewed[-> deploying]` transitions. Never
-    pushes to `base` directly; only ever opens/merges a PR against it
-    (FR-024)."""
+    """Raises a PR for a sandbox-validated Fix Proposal, driving
+    `validating -> pr_raised` (FR-014) — and records a human reviewer's
+    approve/reject decision once one arrives (FR-015-FR-017), driving
+    `pr_raised -> reviewed[-> deploying]`.
+
+    The decision itself is no longer automated: for this demo/hackathon
+    build there's no real GitHub to review against, so a person reviews and
+    clicks approve/reject in this app's own "Pull Requests" tab (a mocked
+    GitHub-style UI — see `scripts/local_fake_repo.py`) instead of an
+    automated Reviewer Agent deciding synchronously. `approve()`/`reject()`
+    below are exactly what that UI's buttons call. Never pushes to `base`
+    directly; only ever opens/merges a PR against it (FR-024)."""
 
     def __init__(
         self,
         session: Session,
         github_client: GitHubClient,
         repo: RepoHandle,
-        reviewer: ReviewerAgent,
         incident_history: IncidentHistoryRepository,
         base_branch: str = "main",
     ) -> None:
         self._session = session
         self._github_client = github_client
         self._repo = repo
-        self._reviewer = reviewer
         self._incident_history = incident_history
         self._base_branch = base_branch
 
-    def raise_and_review(self, incident: Incident, fix_proposal: FixProposal) -> PullRequest:
+    def raise_pr(self, incident: Incident, fix_proposal: FixProposal) -> PullRequest:
         pr_info = self._github_client.open_pull_request(
             self._repo,
             head=f"agents-service/incident-{incident.id}-attempt-{fix_proposal.attempt_number}",
@@ -52,23 +56,41 @@ class ReviewCycle:
         self._session.add(pull_request)
         self._session.flush()
         incident_workflow.transition(incident, "pr_raised")
-
-        decision = self._reviewer.review(incident, fix_proposal)
-        pull_request.review_decision = "approved" if decision.approved else "rejected"
-        pull_request.review_rationale = decision.rationale
-        if not decision.approved:
-            pull_request.feedback_notes = decision.rationale
-        incident_workflow.transition(incident, "reviewed")
-
-        if decision.approved:
-            self._incident_history.record_outcome(
-                incident, summary=incident.root_cause_summary or "", outcome="approved"
-            )
-            self._github_client.merge_pull_request(self._repo, pull_request.github_pr_number)
-            pull_request.merged_at = datetime.now(UTC)
-            incident_workflow.transition(incident, "deploying")
-
         return pull_request
+
+    def approve(
+        self, incident: Incident, pull_request: PullRequest, rationale: str | None = None
+    ) -> str | None:
+        """Records approval, writes the Knowledge Base entry (FR-017), and
+        merges the PR (FR-024 — through the merge path, never a direct
+        push). Returns the merge commit sha so the caller can create the
+        Deployment record against exactly what's now "live". Caller is
+        responsible for the subsequent `deploying` transition once it has
+        that Deployment in hand."""
+        incident_workflow.transition(incident, "reviewed")
+        pull_request.review_decision = "approved"
+        pull_request.review_rationale = rationale or DEFAULT_APPROVAL_RATIONALE
+
+        self._incident_history.record_outcome(
+            incident, summary=incident.root_cause_summary or "", outcome="approved"
+        )
+        merge_sha = self._github_client.merge_pull_request(
+            self._repo, pull_request.github_pr_number
+        )
+        pull_request.merged_at = datetime.now(UTC)
+        incident_workflow.transition(incident, "deploying")
+        return merge_sha
+
+    def reject(self, incident: Incident, pull_request: PullRequest, feedback_notes: str) -> None:
+        """Records rejection with the reviewer's feedback (FR-016). Does not
+        touch `attempt_count`/escalation or generate a revised fix — that's
+        `IncidentCycle.retry_after_rejection()`'s job, run asynchronously by
+        the worker off the `pr_rejected` event this call's caller publishes,
+        so this stays a fast, synchronous DB write."""
+        incident_workflow.transition(incident, "reviewed")
+        pull_request.review_decision = "rejected"
+        pull_request.review_rationale = feedback_notes
+        pull_request.feedback_notes = feedback_notes
 
     def _pr_body(self, incident: Incident, fix_proposal: FixProposal) -> str:
         return (

@@ -1,4 +1,3 @@
-from app.agents.reviewer import ReviewerAgent
 from app.integrations.github_client import GitHubClient
 from app.knowledge_base.incident_history import IncidentHistoryRepository
 from app.models.knowledge_base_entry import KnowledgeBaseEntry
@@ -9,24 +8,29 @@ from tests.integration.fakes import FakeRepo
 from tests.integration.pr_fixtures import ROOT_CAUSE_SUMMARY, make_validated_fix
 
 
-def test_approval_records_decision_and_writes_knowledge_base_entry(db_session):
-    incident, fix_proposal = make_validated_fix(db_session)
-    repo = FakeRepo()
-    cycle = ReviewCycle(
+def _build_cycle(db_session, repo):
+    return ReviewCycle(
         db_session,
         github_client=GitHubClient(),
         repo=repo,
-        reviewer=ReviewerAgent(),
         incident_history=IncidentHistoryRepository(db_session),
     )
 
-    pull_request = cycle.raise_and_review(incident, fix_proposal)
+
+def test_approval_records_decision_and_writes_knowledge_base_entry(db_session):
+    incident, fix_proposal = make_validated_fix(db_session)
+    repo = FakeRepo()
+    cycle = _build_cycle(db_session, repo)
+    pull_request = cycle.raise_pr(incident, fix_proposal)
+
+    merge_sha = cycle.approve(incident, pull_request, rationale="Looks good.")
 
     assert pull_request.review_decision == "approved"
-    assert pull_request.review_rationale
+    assert pull_request.review_rationale == "Looks good."
     assert pull_request.feedback_notes is None
     assert pull_request.merged_at is not None
     assert incident.status == "deploying"
+    assert merge_sha is not None
 
     kb_entries = db_session.scalars(
         select(KnowledgeBaseEntry).where(KnowledgeBaseEntry.incident_id == incident.id)
@@ -38,21 +42,27 @@ def test_approval_records_decision_and_writes_knowledge_base_entry(db_session):
 
     # The PR must actually have been merged through the merge path (FR-024 —
     # never a direct push), not just marked approved in our own records.
-    assert repo.get_pull(pull_request.github_pr_number).merge_commit_sha is not None
+    assert repo.get_pull(pull_request.github_pr_number).merge_commit_sha == merge_sha
+
+
+def test_approval_uses_a_default_rationale_when_none_given(db_session):
+    incident, fix_proposal = make_validated_fix(db_session)
+    repo = FakeRepo()
+    cycle = _build_cycle(db_session, repo)
+    pull_request = cycle.raise_pr(incident, fix_proposal)
+
+    cycle.approve(incident, pull_request)
+
+    assert pull_request.review_rationale == "Approved via the review UI."
 
 
 def test_state_history_shows_the_full_approval_path(db_session):
     incident, fix_proposal = make_validated_fix(db_session)
     repo = FakeRepo()
-    cycle = ReviewCycle(
-        db_session,
-        github_client=GitHubClient(),
-        repo=repo,
-        reviewer=ReviewerAgent(),
-        incident_history=IncidentHistoryRepository(db_session),
-    )
+    cycle = _build_cycle(db_session, repo)
+    pull_request = cycle.raise_pr(incident, fix_proposal)
 
-    cycle.raise_and_review(incident, fix_proposal)
+    cycle.approve(incident, pull_request, rationale="Looks good.")
 
     statuses = [entry.status for entry in incident.state_transitions]
     assert statuses[-3:] == ["pr_raised", "reviewed", "deploying"]

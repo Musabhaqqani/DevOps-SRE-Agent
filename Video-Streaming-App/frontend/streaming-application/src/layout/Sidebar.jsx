@@ -1,5 +1,11 @@
 import React from "react";
-import { AlertTriangleIcon, LibraryIcon, UploadCloudIcon } from "../components/icons";
+import {
+  AlertTriangleIcon,
+  GitPullRequestIcon,
+  LibraryIcon,
+  PipelineIcon,
+  UploadCloudIcon,
+} from "../components/icons";
 import { useUploads } from "../context/useUploads";
 
 const NAV_ITEMS = [
@@ -10,6 +16,18 @@ const NAV_ITEMS = [
     label: "Incidents",
     description: "Autonomous RCA & fixes",
     icon: AlertTriangleIcon,
+  },
+  {
+    key: "pull-requests",
+    label: "Pull Requests",
+    description: "Review & approve fixes",
+    icon: GitPullRequestIcon,
+  },
+  {
+    key: "pipeline",
+    label: "Pipeline",
+    description: "Live build & deploy",
+    icon: PipelineIcon,
   },
 ];
 
