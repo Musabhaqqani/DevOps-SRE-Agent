@@ -7,7 +7,7 @@ from pathlib import Path
 import networkx as nx
 import redis.asyncio as redis
 
-from app.agents.fixer import FixerOrchestrator
+from app.agents.fixer import FixerOrchestrator, GeminiFixGenerator
 from app.agents.rca.context_agent import ContextAgent
 from app.agents.rca.dependency_agent import DependencyAgent
 from app.agents.rca.log_agent import LogAgent
@@ -84,24 +84,49 @@ def _load_graphify(checkout_path: Path) -> GraphifyClient:
     return client
 
 
+def _build_fix_generator() -> GeminiFixGenerator | None:
+    """Only built when `GEMINI_API_KEY` is configured — without it,
+    `FixerOrchestrator` falls back to its own `HeuristicFixGenerator`
+    default, so RCA still runs and produces a (placeholder) Fix Proposal."""
+    if not os.environ.get("GEMINI_API_KEY"):
+        logger.info("GEMINI_API_KEY not set — fix proposals will use the heuristic placeholder")
+        return None
+    return GeminiFixGenerator()
+
+
 def _build_review_and_watchdog(session) -> tuple[ReviewCycle | None, WatchDogAgent | None]:
-    """Only built when GitHub App + target-repo config is present — testing
-    RCA/Fixer shouldn't require a live GitHub App just to see a root cause
-    and a Fix Proposal produced. Without it, `IncidentCycle` stops at
-    `validating`, exactly as it does for User Story 1 alone."""
+    """Builds the PR/review/deploy step against a real GitHub repo when a
+    GitHub App is configured; otherwise, unless explicitly disabled via
+    `USE_FAKE_GITHUB=false`, falls back to an in-process fake repo
+    (`scripts/local_fake_repo.py`) so `ReviewCycle`/`ReviewerAgent`/
+    `WatchDogAgent` still run for real — genuine approve/reject logic, KB
+    write, state transitions — with only the GitHub transport faked. This is
+    a local/manual-testing convenience only; it never runs in production
+    (GitHub App config is always present there)."""
     owner = os.environ.get("GITHUB_OWNER")
     repo_name = os.environ.get("GITHUB_REPO")
     installation_id = os.environ.get("GITHUB_APP_INSTALLATION_ID")
-    if not (owner and repo_name and installation_id):
+    base_branch = os.environ.get("DEPLOY_BASE_BRANCH", "main")
+    github_client = GitHubClient()
+
+    if owner and repo_name and installation_id:
+        repo = github_client.for_installation(int(installation_id)).get_repo(f"{owner}/{repo_name}")
+        logger.info("Using real GitHub repo %s/%s for PR/review/deploy", owner, repo_name)
+    elif os.environ.get("USE_FAKE_GITHUB", "true").lower() != "false":
+        from scripts.local_fake_repo import LocalFakeRepo
+
+        repo = LocalFakeRepo()
         logger.info(
-            "GITHUB_OWNER/GITHUB_REPO/GITHUB_APP_INSTALLATION_ID not fully set — "
-            "incidents will stop at sandbox validation (no PR/review/deploy step)"
+            "GITHUB_OWNER/GITHUB_REPO/GITHUB_APP_INSTALLATION_ID not fully set — using an "
+            "in-process fake repo for PR/review/deploy (local testing only, USE_FAKE_GITHUB=true)"
+        )
+    else:
+        logger.info(
+            "GitHub App not configured and USE_FAKE_GITHUB=false — incidents will stop at "
+            "sandbox validation (no PR/review/deploy step)"
         )
         return None, None
 
-    github_client = GitHubClient()
-    repo = github_client.for_installation(int(installation_id)).get_repo(f"{owner}/{repo_name}")
-    base_branch = os.environ.get("DEPLOY_BASE_BRANCH", "main")
     review_cycle = ReviewCycle(
         session,
         github_client,
@@ -131,6 +156,7 @@ async def _handle_event(event: dict, session_factory, graphify_client: GraphifyC
             context_agent=ContextAgent(graphify_client),
             dependency_agent=DependencyAgent(graphify_client),
             incident_history=IncidentHistoryRepository(session),
+            fix_generator=_build_fix_generator(),
         )
         sandbox_factory = LiveSandboxFactory(SandboxProvisioner(), SOURCE_COMMIT_PLACEHOLDER)
         review_cycle, watchdog = _build_review_and_watchdog(session)

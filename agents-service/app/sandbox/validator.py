@@ -43,7 +43,14 @@ class SandboxValidator:
         baseline_test_count: int | None = None,
     ) -> ValidationOutcome:
         sandbox.write_file("fix.patch", diff)
-        apply_exit, apply_output = sandbox.run("git apply fix.patch")
+        # --recount + --ignore-whitespace: LLM-generated diffs are frequently
+        # correct in substance but slightly off on hunk line-count headers or
+        # incidental whitespace — these make `git apply` tolerant of exactly
+        # that class of near-miss without weakening what actually matters
+        # (the content of the change).
+        apply_exit, apply_output = sandbox.run(
+            "git apply --recount --ignore-whitespace fix.patch"
+        )
         if apply_exit != 0:
             return ValidationOutcome("failed_repro", f"Fix diff did not apply: {apply_output}")
 

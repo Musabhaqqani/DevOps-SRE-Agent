@@ -80,6 +80,7 @@ class IncidentCycle:
                 sandbox_id=sandbox.id,
                 attempt_number=attempt_number,
                 previous_attempt_notes=previous_notes,
+                sandbox_handle=handle,
             )
             self._session.add(fix_proposal)
             self._session.flush()

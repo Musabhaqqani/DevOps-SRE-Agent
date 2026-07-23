@@ -17,18 +17,25 @@ from fastapi import FastAPI, Query
 
 app = FastAPI(title="fake-signoz")
 
+# References a real bug in this repo: routes/uploadRoute.js's handleUpload
+# reads req.file.path without checking req.file exists first, so a request
+# with no file attached crashes instead of getting a 400 — reproduced by
+# test/uploadRoute.test.js. This is what makes the RCA/Fixer/sandbox-
+# validation demo genuine rather than illustrative: the log is real, the
+# file/line are real, and the sandbox's `npm test` fails/passes on the
+# actual bug.
 DUMMY_ERROR_LOGS = [
     {
         "timestamp": datetime.now(UTC).isoformat(),
         "severity": "error",
         "service": "video-streaming-app-backend",
         "message": (
-            "TypeError: Cannot read properties of undefined (reading 'id') "
-            "at uploadHandler (routes/upload.js:42:19)"
+            "TypeError: Cannot read properties of undefined (reading 'path') "
+            "at handleUpload (routes/uploadRoute.js:29:30)"
         ),
         "trace": (
-            "TypeError: Cannot read properties of undefined (reading 'id')\n"
-            "    at uploadHandler (/app/routes/upload.js:42:19)\n"
+            "TypeError: Cannot read properties of undefined (reading 'path')\n"
+            "    at handleUpload (/app/routes/uploadRoute.js:29:30)\n"
             "    at Layer.handle [as handle_request] "
             "(/app/node_modules/express/lib/router/layer.js:95:5)\n"
             "    at next (/app/node_modules/express/lib/router/route.js:149:13)"
@@ -38,7 +45,7 @@ DUMMY_ERROR_LOGS = [
         "timestamp": datetime.now(UTC).isoformat(),
         "severity": "error",
         "service": "video-streaming-app-backend",
-        "message": "POST /api/v1/upload 500 — 3 requests failed in the last 60s",
+        "message": "POST /upload 500 — 3 requests failed in the last 60s (no file attached)",
     },
 ]
 
