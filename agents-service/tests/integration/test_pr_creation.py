@@ -1,4 +1,3 @@
-from app.agents.reviewer import ReviewerAgent
 from app.integrations.github_client import GitHubClient
 from app.knowledge_base.incident_history import IncidentHistoryRepository
 from app.orchestration.review_cycle import ReviewCycle
@@ -14,11 +13,10 @@ def test_passed_fix_proposal_results_in_a_pr_with_incident_id_and_root_cause(db_
         db_session,
         github_client=GitHubClient(),
         repo=repo,
-        reviewer=ReviewerAgent(),
         incident_history=IncidentHistoryRepository(db_session),
     )
 
-    pull_request = cycle.raise_and_review(incident, fix_proposal)
+    pull_request = cycle.raise_pr(incident, fix_proposal)
 
     assert len(repo.created_pulls) == 1
     created = repo.created_pulls[0]
@@ -28,3 +26,5 @@ def test_passed_fix_proposal_results_in_a_pr_with_incident_id_and_root_cause(db_
 
     assert pull_request.github_pr_number == created.number
     assert pull_request.github_pr_url == created.html_url
+    assert pull_request.review_decision is None
+    assert incident.status == "pr_raised"

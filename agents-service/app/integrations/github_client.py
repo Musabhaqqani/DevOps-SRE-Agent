@@ -55,14 +55,16 @@ class GitHubClient:
         pr = repo.create_pull(title=title, body=body, head=head, base=base)
         return PullRequestInfo(number=pr.number, url=pr.html_url)
 
-    def merge_pull_request(self, repo: RepoHandle, pr_number: int) -> None:
+    def merge_pull_request(self, repo: RepoHandle, pr_number: int) -> str | None:
         """Merges an approved PR through the normal PR-merge path (subject to
         whatever branch protection rules `base` already has) — not a direct
-        push, so FR-024 still holds."""
+        push, so FR-024 still holds. Returns the merge commit sha, if the
+        repo exposes one, so callers can track exactly what's now deployed."""
         pr = repo.get_pull(pr_number)
         result = pr.merge()
         if not result.merged:
             raise RuntimeError(f"GitHub refused to merge PR #{pr_number}: {result.message}")
+        return getattr(pr, "merge_commit_sha", None)
 
     def trigger_workflow(
         self, repo: RepoHandle, workflow_file: str, ref: str, inputs: dict[str, str]

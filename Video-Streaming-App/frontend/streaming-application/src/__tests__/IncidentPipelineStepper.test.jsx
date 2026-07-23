@@ -98,7 +98,7 @@ describe("IncidentPipelineStepper", () => {
       screen.getByText("TypeError: Cannot read properties of undefined (reading 'id')")
     ).toBeInTheDocument();
 
-    expect(screen.getByText("What the agent tried")).toBeInTheDocument();
+    expect(screen.getByText("Suggested fix — attempt history")).toBeInTheDocument();
     expect(screen.getByText("Attempt 1")).toBeInTheDocument();
     expect(screen.getByText("Attempt 2")).toBeInTheDocument();
     expect(screen.getAllByText("git: not found")).toHaveLength(2);
@@ -109,7 +109,34 @@ describe("IncidentPipelineStepper", () => {
     render(<IncidentPipelineStepper incident={{ status: "escalated", attempt_count: 3 }} />);
 
     expect(screen.queryByText("What went wrong")).not.toBeInTheDocument();
-    expect(screen.queryByText("What the agent tried")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Suggested fix/)).not.toBeInTheDocument();
+  });
+
+  it("shows RCA evidence and the suggested fix while still in progress, not only once escalated", () => {
+    render(
+      <IncidentPipelineStepper
+        incident={{
+          status: "validating",
+          attempt_count: 0,
+          root_cause_summary: "Missing null check in the upload handler",
+          evidence: { logs: [{ message: "TypeError: Cannot read properties of undefined" }] },
+          fix_proposals: [
+            {
+              attempt_number: 1,
+              diff: "--- a/routes/uploadRoute.js\n+++ b/routes/uploadRoute.js\n",
+              validation_result: "pending",
+              validation_notes: null,
+            },
+          ],
+        }}
+      />
+    );
+
+    expect(screen.getByText("Root cause")).toBeInTheDocument();
+    expect(screen.getByText("Missing null check in the upload handler")).toBeInTheDocument();
+    expect(screen.getByText("What went wrong")).toBeInTheDocument();
+    expect(screen.getByText("Suggested fix")).toBeInTheDocument();
+    expect(screen.getByText(/uploadRoute\.js/)).toBeInTheDocument();
   });
 
   it("shows the resolved incident as done, not as an active step", () => {
