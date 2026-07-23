@@ -105,3 +105,11 @@ export const SpinnerIcon = (props) => (
     <path d="M12 3a9 9 0 1 0 9 9" />
   </svg>
 );
+
+export const AlertTriangleIcon = (props) => (
+  <svg {...base(props)}>
+    <path d="M12 3.5 21 19H3L12 3.5Z" />
+    <path d="M12 10v4" />
+    <path d="M12 16.5h.01" />
+  </svg>
+);

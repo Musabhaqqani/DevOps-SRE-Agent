@@ -1,0 +1,81 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  agents-api:
+    build:
+      context: ./agents-service
+    env_file:
+      - ./agents-service/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      SANDBOX_EXECUTION_TARGET: local
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "9000:9000"
+    depends_on:
+      - redis
+
+  agents-worker:
+    build:
+      context: ./agents-service
+    entrypoint: ["python", "-m", "app.worker"]
+    env_file:
+      - ./agents-service/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      SANDBOX_EXECUTION_TARGET: local
+      # No real SigNoz in this local stack — point the Log Agent at the
+      # dummy log stub below instead (scripts/fake_signoz.py) so an incident
+      # actually has evidence to investigate when the worker runs it.
+      SIGNOZ_API_URL: http://fake-signoz:3301
+      SANDBOX_IMAGE: video-streaming-app:latest
+      # No VIDEO_STREAMING_APP_CHECKOUT_PATH mount here: this repo lives
+      # under ~/Desktop, and macOS blocks Colima from live-mounting that
+      # path into its VM (same restriction the frontend service hit —
+      # QUICKSTART.md). worker.py falls back to an empty Graphify graph
+      # when the checkout isn't present, logging a warning — Context/
+      # Dependency Agent evidence is empty but RCA still runs.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - redis
+      - fake-signoz
+
+  # Local stand-in for SigNoz's log-query API (see scripts/fake_signoz.py) —
+  # gives the Log Agent something real to fetch during manual/local testing,
+  # since no actual SigNoz instance is part of this stack.
+  fake-signoz:
+    build:
+      context: ./agents-service
+    entrypoint: ["uvicorn", "scripts.fake_signoz:app", "--host", "0.0.0.0", "--port", "3301"]
+    ports:
+      - "3301:3301"
+
+  node-backend:
+    build:
+      context: ./Video-Streaming-App
+    image: video-streaming-app:latest
+    env_file:
+      - ./Video-Streaming-App/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+
+  frontend:
+    image: node:22-slim
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    volumes:
+      - ./Video-Streaming-App/frontend/streaming-application:/app
+    ports:
+      - "5173:5173"
+    depends_on:
+      - node-backend
+      - agents-api

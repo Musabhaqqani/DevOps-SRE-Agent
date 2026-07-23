@@ -22,7 +22,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage: storage });
 
-uploadRoute.post("/upload", upload.single("file"), (req, res) => {
+export const handleUpload = (req, res) => {
   const lessonId = uuidv4();
   //The video path will be the path where the video is uploaded
   //It can be S3 or any storage, suppose you give an S3, the videoPath must be the url from the S3 bucket
@@ -69,6 +69,8 @@ uploadRoute.post("/upload", upload.single("file"), (req, res) => {
       lessonId: lessonId,
     });
   });
-});
+};
+
+uploadRoute.post("/upload", upload.single("file"), handleUpload);
 
 export default uploadRoute;

@@ -48,6 +48,7 @@ view (equivalent of the per-video `PipelineStepper` detail).
   "status": "…",
   "service": "string",
   "root_cause_summary": "string | null",
+  "evidence": "object | null — the raw RCA evidence (logs, code/dependency context, similar prior incidents) root_cause_summary was derived from; null until analysis completes",
   "attempt_count": "integer",
   "state_history": [
     { "status": "received", "at": "ISO 8601 timestamptz" }
@@ -55,6 +56,7 @@ view (equivalent of the per-video `PipelineStepper` detail).
   "fix_proposals": [
     {
       "attempt_number": "integer",
+      "diff": "string — the proposed patch this attempt tried",
       "validation_result": "pending | passed | failed_repro | failed_tests | failed_coverage_reduction",
       "validation_notes": "string | null"
     }
