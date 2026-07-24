@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
 import IORedis from 'ioredis';
 import dotenv from "dotenv";
+import { logger } from "./logger.js";
 
 dotenv.config();
 
@@ -19,12 +20,12 @@ const createRedisConnection = async () => {
     await connection.connect();
     return connection;
   } catch (error) {
-    console.warn(`[Queue] Redis unavailable at ${redisUrl}. Falling back to an in-memory queue.`);
+    logger.warn(`[Queue] Redis unavailable at ${redisUrl}. Falling back to an in-memory queue.`);
     if (typeof connection.disconnect === "function") {
       try {
         connection.disconnect();
       } catch (disconnectError) {
-        console.warn("[Queue] Could not close the Redis connection cleanly:", disconnectError.message);
+        logger.warn(`[Queue] Could not close the Redis connection cleanly: ${disconnectError.message}`);
       }
     }
     return null;

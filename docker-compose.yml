@@ -28,10 +28,10 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       SANDBOX_EXECUTION_TARGET: local
-      # No real SigNoz in this local stack — point the Log Agent at the
-      # dummy log stub below instead (scripts/fake_signoz.py) so an incident
-      # actually has evidence to investigate when the worker runs it.
-      SIGNOZ_API_URL: http://fake-signoz:3301
+      # Real SigNoz, run separately via `observability/docker-compose.yml`
+      # (must be up first so the `signoz-net` network below exists) — see
+      # QUICKSTART.md.
+      SIGNOZ_API_URL: http://signoz:8080
       SANDBOX_IMAGE: video-streaming-app:latest
       # No VIDEO_STREAMING_APP_CHECKOUT_PATH mount here: this repo lives
       # under ~/Desktop, and macOS blocks Colima from live-mounting that
@@ -41,19 +41,11 @@ services:
       # Dependency Agent evidence is empty but RCA still runs.
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - default
+      - signoz-net
     depends_on:
       - redis
-      - fake-signoz
-
-  # Local stand-in for SigNoz's log-query API (see scripts/fake_signoz.py) —
-  # gives the Log Agent something real to fetch during manual/local testing,
-  # since no actual SigNoz instance is part of this stack.
-  fake-signoz:
-    build:
-      context: ./agents-service
-    entrypoint: ["uvicorn", "scripts.fake_signoz:app", "--host", "0.0.0.0", "--port", "3301"]
-    ports:
-      - "3301:3301"
 
   node-backend:
     build:
@@ -63,15 +55,37 @@ services:
       - ./Video-Streaming-App/.env
     environment:
       REDIS_URL: redis://redis:6379
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: video-streaming-app-backend
+      NODE_OPTIONS: --require /app/tracing.js
     ports:
       - "8000:8000"
+    networks:
+      - default
+      - signoz-net
     depends_on:
       - redis
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    # Reserved static domain (dashboard.ngrok.com/domains) so the URL never changes —
+    # keep this in sync with the NGROK_URL repository variable transcode.yml calls back to.
+    command:
+      - http
+      - --url=${NGROK_DOMAIN}
+      - node-backend:8000
+    depends_on:
+      - node-backend
 
   frontend:
     image: node:22-slim
     working_dir: /app
     command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    environment:
+      VITE_NODE_BACKEND_URL: http://node-backend:8000
+      VITE_AGENTS_API_URL: http://agents-api:9000
     volumes:
       - ./Video-Streaming-App/frontend/streaming-application:/app
     ports:
@@ -79,3 +93,11 @@ services:
     depends_on:
       - node-backend
       - agents-api
+
+networks:
+  default: {}
+  # Created by `observability/docker-compose.yml` — bring that stack up
+  # first so this network exists before `docker compose up` here.
+  signoz-net:
+    external: true
+    name: signoz-net

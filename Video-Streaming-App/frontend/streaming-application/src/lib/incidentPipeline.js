@@ -36,15 +36,16 @@ export const INCIDENT_PIPELINE_STAGES = [
   },
   {
     key: "reviewed",
-    label: "Reviewer decision",
+    label: "Reviewed",
     shortLabel: "Reviewed",
-    description: "The Reviewer Agent is evaluating the pull request.",
+    description:
+      "A human approved and merged the fix (or requested changes) on the Pull Requests tab — deploying is a separate decision, made next.",
   },
   {
     key: "deploying",
     label: "Deploying to dev",
     shortLabel: "Deploying",
-    description: "The approved, merged fix is being deployed to the dev environment.",
+    description: "A human triggered a build; the merged fix is being deployed to the dev environment.",
   },
   {
     key: "resolved",

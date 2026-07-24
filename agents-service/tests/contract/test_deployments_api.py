@@ -36,7 +36,7 @@ def _make_deployment(db_session) -> tuple[Incident, Deployment]:
     pull_request = PullRequest(
         fix_proposal_id=fix_proposal.id,
         github_pr_number=1,
-        github_pr_url="local-fake-github://pulls/1",
+        github_pr_url="github://pulls/1",
         review_decision="approved",
         merged_at=datetime.now(UTC),
     )

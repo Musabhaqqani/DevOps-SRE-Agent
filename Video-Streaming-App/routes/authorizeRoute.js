@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import { neon } from "@neondatabase/serverless";
 import axios from "axios";
 import { transcodingQueue } from "../transcodingQueue.js";
+import { logger } from "../logger.js";
 
 dotenv.config();
 const client = neon(process.env.DATABASE_URL);
@@ -31,7 +32,7 @@ authorizeRoute.get("/getSignedUrl", async (req, res) => {
           RETURNING id
         `;
     } catch (err) {
-      console.log("DB error ", err);
+      logger.error(`DB error: ${err.message}`, { trace: err.stack });
       return res
         .status(500)
         .json({ error: "Failed to insert record into database" });
@@ -47,7 +48,7 @@ authorizeRoute.get("/getSignedUrl", async (req, res) => {
       videoId: result[0].id,
     });
   } catch (err) {
-    console.log(err);
+    logger.error(`Failed to generate upload credentials: ${err.message}`, { trace: err.stack });
     res.status(500).json({ error: "Failed to generate upload credentials" });
   }
 });
@@ -100,7 +101,7 @@ authorizeRoute.post("/upload", upload.single("file"), async (req, res) => {
       fileName: filename,
     });
   } catch (err) {
-    console.error("Upload failed", err);
+    logger.error(`Upload failed: ${err.message}`, { trace: err.stack });
     res.status(500).json({ error: "Failed to upload file" });
   }
 });
@@ -155,17 +156,17 @@ authorizeRoute.post("/updateVideoStatus", async (req, res) => {
       return res.status(404).json({ error: "Video not found" });
     }
 
-    console.log(`Video ${videoId} is now ${status}`);
+    logger.info(`Video ${videoId} is now ${status}`);
     if (status === "queued") {
       await transcodingQueue.add("github-dispatch-action", {
         videoId: response[0].id,
         filename: response[0].original_file_name,
       });
-      console.log("Request added to queue");
+      logger.info("Request added to queue");
     }
     res.status(200).json({ success: "Status updated" });
   } catch (err) {
-    console.log(err);
+    logger.error(`Failed to change status: ${err.message}`, { trace: err.stack });
     res.status(500).json({ error: "Failed to change status" });
   }
 });
@@ -207,7 +208,9 @@ authorizeRoute.get("/getDashboardData", async (req, res) => {
       });
       token = authResponse.data.authorizationToken;
     } catch (authError) {
-      console.warn("Could not generate B2 download authorization for dashboard data", authError.response?.data || authError.message);
+      logger.warn("Could not generate B2 download authorization for dashboard data", {
+        detail: JSON.stringify(authError.response?.data || authError.message),
+      });
     }
 
     const videoUrls = videos.map((vid) => ({
@@ -219,7 +222,7 @@ authorizeRoute.get("/getDashboardData", async (req, res) => {
 
     res.json(videoUrls);
   } catch (err) {
-    console.error("Could not load dashboard data", err);
+    logger.error(`Could not load dashboard data: ${err.message}`, { trace: err.stack });
     res.status(500).json({ error: "Could not load dashboard data" });
   }
 });
@@ -243,7 +246,9 @@ authorizeRoute.get("/getAllUploads", async (req, res) => {
       });
       token = authResponse.data.authorizationToken;
     } catch (authError) {
-      console.warn("Could not generate B2 download authorization for uploads feed", authError.response?.data || authError.message);
+      logger.warn("Could not generate B2 download authorization for uploads feed", {
+        detail: JSON.stringify(authError.response?.data || authError.message),
+      });
     }
 
     const uploads = videos.map((vid) => ({
@@ -256,7 +261,7 @@ authorizeRoute.get("/getAllUploads", async (req, res) => {
 
     res.json(uploads);
   } catch (err) {
-    console.error("Could not load uploads feed", err);
+    logger.error(`Could not load uploads feed: ${err.message}`, { trace: err.stack });
     res.status(500).json({ error: "Could not load uploads feed" });
   }
 });

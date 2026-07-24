@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import path from "path";
 import fs from "fs";
 import { exec } from "child_process";
+import { logger } from "../logger.js";
 
 const uploadRoute = express.Router();
 
@@ -23,6 +24,9 @@ const storage = multer.diskStorage({
 const upload = multer({ storage: storage });
 
 export const handleUpload = (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "No file was provided" });
+  }
   const lessonId = uuidv4();
   //The video path will be the path where the video is uploaded
   //It can be S3 or any storage, suppose you give an S3, the videoPath must be the url from the S3 bucket
@@ -56,10 +60,10 @@ export const handleUpload = (req, res) => {
   // This should be pushed and executed in a queue at real time, this implementation is not used in production for converting mp4 to hls format
   exec(ffmpegCommand, (error, stdout, stderr) => {
     if (error) {
-      console.log(`exec error: ${error}`);
+      logger.error(`exec error: ${error}`, { trace: error.stack });
     }
-    console.log(`stdout: ${stdout}`);
-    console.log(`stderr: ${stderr}`);
+    logger.info(`stdout: ${stdout}`);
+    logger.info(`stderr: ${stderr}`);
     const videoUrl = `http://localhost:8000/uploads/videos/${lessonId}/master.m3u8`;
 
     // Todo: save into firebase/backend

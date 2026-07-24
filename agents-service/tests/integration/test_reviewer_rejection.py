@@ -108,8 +108,12 @@ def test_rejection_records_feedback_and_a_revised_attempt_is_generated(db_sessio
 
     # A human can now approve the revised PR, completing the demo path.
     merge_sha = review_cycle.approve(incident, second_pr, "Looks good now.")
-    assert incident.status == "deploying"
+    assert incident.status == "reviewed"
     assert merge_sha is not None
+
+    # ...and separately choose to trigger a build.
+    review_cycle.start_build(incident)
+    assert incident.status == "deploying"
 
 
 def test_three_consecutive_rejections_escalate(db_session):

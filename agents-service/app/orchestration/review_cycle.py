@@ -63,10 +63,10 @@ class ReviewCycle:
     ) -> str | None:
         """Records approval, writes the Knowledge Base entry (FR-017), and
         merges the PR (FR-024 — through the merge path, never a direct
-        push). Returns the merge commit sha so the caller can create the
-        Deployment record against exactly what's now "live". Caller is
-        responsible for the subsequent `deploying` transition once it has
-        that Deployment in hand."""
+        push). Returns the merge commit sha. Leaves the incident at
+        `reviewed` — merging no longer implies deploying; a human decides
+        separately whether to trigger a build (`start_build()`), so the
+        incident sits at `reviewed` until they do."""
         incident_workflow.transition(incident, "reviewed")
         pull_request.review_decision = "approved"
         pull_request.review_rationale = rationale or DEFAULT_APPROVAL_RATIONALE
@@ -78,8 +78,14 @@ class ReviewCycle:
             self._repo, pull_request.github_pr_number
         )
         pull_request.merged_at = datetime.now(UTC)
-        incident_workflow.transition(incident, "deploying")
         return merge_sha
+
+    def start_build(self, incident: Incident) -> None:
+        """A human clicking "Trigger build" in the review UI, once the PR is
+        already merged (`reviewed`) — separate from `approve()` so merging a
+        fix and deploying it are two distinct, explicit human decisions
+        rather than one action doing both."""
+        incident_workflow.transition(incident, "deploying")
 
     def reject(self, incident: Incident, pull_request: PullRequest, feedback_notes: str) -> None:
         """Records rejection with the reviewer's feedback (FR-016). Does not

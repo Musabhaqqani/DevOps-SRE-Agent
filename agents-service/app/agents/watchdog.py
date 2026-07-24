@@ -12,7 +12,11 @@ DEPLOY_WORKFLOW_FILE = "deploy-dev.yml"
 # lookup against known step identity rather than free-text log parsing
 # (research.md §6).
 CODE_CAUSED_STEPS = frozenset({"checkout", "install_dependencies", "run_tests"})
-CONFIG_CAUSED_STEPS = frozenset({"provision_environment", "deploy_to_dev"})
+# health_check: the real post-deploy HTTP check DevOpsPipelineSimulator runs
+# after LiveDeployer swaps node-backend onto the new image — a failure here
+# means the deploy "succeeded" but the service didn't come back up, which is
+# the same class of problem as deploy_to_dev itself failing.
+CONFIG_CAUSED_STEPS = frozenset({"provision_environment", "deploy_to_dev", "health_check"})
 
 
 class UnknownDeployStepError(ValueError):

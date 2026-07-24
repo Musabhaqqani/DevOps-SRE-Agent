@@ -29,7 +29,7 @@ def test_approval_records_decision_and_writes_knowledge_base_entry(db_session):
     assert pull_request.review_rationale == "Looks good."
     assert pull_request.feedback_notes is None
     assert pull_request.merged_at is not None
-    assert incident.status == "deploying"
+    assert incident.status == "reviewed"
     assert merge_sha is not None
 
     kb_entries = db_session.scalars(
@@ -56,7 +56,7 @@ def test_approval_uses_a_default_rationale_when_none_given(db_session):
     assert pull_request.review_rationale == "Approved via the review UI."
 
 
-def test_state_history_shows_the_full_approval_path(db_session):
+def test_state_history_shows_the_approval_path_stopping_at_reviewed(db_session):
     incident, fix_proposal = make_validated_fix(db_session)
     repo = FakeRepo()
     cycle = _build_cycle(db_session, repo)
@@ -64,5 +64,19 @@ def test_state_history_shows_the_full_approval_path(db_session):
 
     cycle.approve(incident, pull_request, rationale="Looks good.")
 
+    statuses = [entry.status for entry in incident.state_transitions]
+    assert statuses[-2:] == ["pr_raised", "reviewed"]
+
+
+def test_start_build_transitions_a_reviewed_incident_to_deploying(db_session):
+    incident, fix_proposal = make_validated_fix(db_session)
+    repo = FakeRepo()
+    cycle = _build_cycle(db_session, repo)
+    pull_request = cycle.raise_pr(incident, fix_proposal)
+    cycle.approve(incident, pull_request, rationale="Looks good.")
+
+    cycle.start_build(incident)
+
+    assert incident.status == "deploying"
     statuses = [entry.status for entry in incident.state_transitions]
     assert statuses[-3:] == ["pr_raised", "reviewed", "deploying"]
