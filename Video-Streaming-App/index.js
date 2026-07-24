@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import authorizeRoute from './routes/authorizeRoute.js';
 import { recoverOrphanedJobs } from './recoverOrphanedJobs.js';
 import { neon } from '@neondatabase/serverless';
+import { logger } from './logger.js';
 
 import transcodeWorker from './worker.js';
 
@@ -23,7 +24,22 @@ app.use(express.urlencoded({extended: true}))
 // Have to write a middleware for access-control-allow-origin, jwt assertion, content-type, origin and accept
 
 app.use('/api/v1', authorizeRoute);
+
+// Catches errors thrown/rejected inside route handlers (e.g. uploadRoute.js's
+// handleUpload reading req.file.path when no file was attached) that would
+// otherwise reach Express's default handler and never get logged anywhere
+// structured.
+app.use((err, req, res, next) => {
+    logger.error(`Unhandled error on ${req.method} ${req.originalUrl}: ${err.message}`, {
+        trace: err.stack,
+    });
+    if (res.headersSent) {
+        return next(err);
+    }
+    res.status(500).json({ error: 'Internal server error' });
+});
+
 app.listen(8000, async() => {
-    console.log('Server is listening at 8000');
+    logger.info('Server is listening at 8000');
     await recoverOrphanedJobs(client);
 })

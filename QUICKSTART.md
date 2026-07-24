@@ -26,7 +26,9 @@ cp Video-Streaming-App/.env.example Video-Streaming-App/.env
 
 Fill in at minimum:
 - `agents-service/.env`: `DATABASE_URL`, `SIGNOZ_WEBHOOK_SECRET`, `GITHUB_APP_ID`,
-  `GITHUB_APP_PRIVATE_KEY` (`REDIS_URL`/`DOCKER_HOST` are set by `docker-compose.yml`)
+  `GITHUB_APP_PRIVATE_KEY` (`REDIS_URL`/`DOCKER_HOST`/`SIGNOZ_API_URL` are set by
+  `docker-compose.yml`). `SIGNOZ_API_TOKEN` is provisioned in step 3 below, once SigNoz
+  itself is running.
 - `Video-Streaming-App/.env`: `DATABASE_URL`, `GITHUB_TOKEN`, storage credentials
   (`APPLICATION_KEY_ID`, `APPLICATION_KEY`, `BUCKET_ID`, `BUCKET_NAME`)
 
@@ -41,15 +43,59 @@ uv sync --extra dev
 uv run --env-file .env python -m app.models.migrations.create_all
 ```
 
-## 3. Run everything
+## 3. Start observability (SigNoz + OTel Collector)
+
+A real, local SigNoz instance — not a stub — is what the Log Agent queries for evidence,
+and what `node-backend` sends traces/logs to. It's a separate Compose project so it can
+be left running across `docker compose down`/`up` cycles of the app stack:
+
+```bash
+docker compose -f observability/docker-compose.yml up -d
+```
+
+Wait for it to come up (`docker compose -f observability/docker-compose.yml ps` — `signoz`
+should show `healthy`), then open http://localhost:8080 and create the first admin
+account (email + password ≥12 chars, upper/lower/number/symbol). This first-run signup
+is a one-time thing — SigNoz refuses `/api/v1/register` once an org exists.
+
+The Log Agent authenticates as a **service account** (long-lived API key), not a user
+login (those JWTs expire in 30 minutes). Log in first to get a session token, then create
+the service account and key:
+
+```bash
+TOKEN=$(curl -sS -X POST http://localhost:8080/api/v2/sessions/email_password \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"<your admin email>","password":"<your admin password>","orgId":"<orgId from registration>"}' \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['data']['accessToken'])")
+
+SA_ID=$(curl -sS -X POST http://localhost:8080/api/v1/service_accounts \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"rca-log-agent"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['data']['id'])")
+
+VIEWER_ROLE=$(curl -sS http://localhost:8080/api/v1/roles -H "Authorization: Bearer $TOKEN" \
+  | python3 -c "import json,sys; print(next(r['id'] for r in json.load(sys.stdin)['data'] if r['name']=='signoz-viewer'))")
+
+curl -sS -X POST "http://localhost:8080/api/v1/service_accounts/$SA_ID/roles" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "{\"id\":\"$VIEWER_ROLE\"}"
+
+curl -sS -X POST "http://localhost:8080/api/v1/service_accounts/$SA_ID/keys" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"name":"rca-log-agent-key"}'
+```
+
+Put the `key` from the last response into `agents-service/.env` as `SIGNOZ_API_TOKEN`.
+
+## 4. Run everything
 
 **Backend + Redis — Docker Compose:**
 
 ```bash
-docker compose up --build agents-api agents-worker fake-signoz node-backend redis
+docker compose up --build agents-api agents-worker node-backend redis
 ```
 
-`agents-worker` is what actually *runs* incidents (RCA → Fixer → sandbox validation → retry/escalation) — `agents-api` only creates them. `fake-signoz` is a local stand-in for SigNoz's log-query API (`scripts/fake_signoz.py`) so the Log Agent has real evidence to fetch; there's no real SigNoz in this stack.
+`agents-worker` is what actually *runs* incidents (RCA → Fixer → sandbox validation →
+retry/escalation) — `agents-api` only creates them. Both join the `signoz-net` network
+created in step 3, so start the observability stack first — `agents-worker` needs it to
+reach `signoz:8080` and `node-backend` needs `otel-collector:4317`/`4318`.
 
 **Frontend — native (not Docker):**
 
@@ -79,7 +125,7 @@ containers); stop the frontend with `Ctrl+C` in its own terminal.
 > those protected folders, plain `docker compose up --build` (all four services) works
 > too.
 
-## 4. Run each service individually (faster iteration)
+## 5. Run each service individually (faster iteration)
 
 Use this instead of Compose when working on one piece at a time. Each service still
 needs Redis reachable — either start it standalone (`docker run -itd -p 6379:6379 redis`)
@@ -125,7 +171,7 @@ npm run dev
 Runs at http://localhost:5173, proxying `/api` → the Node backend (`:8000`) and
 `/incidents`, `/webhooks`, `/callbacks` → the agents-service (`:9000`).
 
-## 5. Tests & lint
+## 6. Tests & lint
 
 ```bash
 # agents-service
@@ -142,7 +188,7 @@ npm run lint                     # eslint
 CI runs these same commands on every PR
 (`.github/workflows/agents-service-ci.yml`, `.github/workflows/frontend-ci.yml`).
 
-## 6. Simulate a SigNoz alert
+## 7. Simulate a SigNoz alert
 
 With the agents-service running (Compose or standalone) and `SIGNOZ_WEBHOOK_SECRET` set:
 
@@ -166,8 +212,11 @@ curl -s http://localhost:9000/incidents/<incident_id> | python3 -m json.tool
 ```
 
 `state_history` will show it moving `received → analyzing → fix_proposed → validating`
-(RCA ran for real against the dummy log evidence from `fake-signoz`, and
-`root_cause_summary` reflects it), then either loop back to `fix_proposed` and retry, or
+(RCA ran for real against whatever error logs SigNoz actually has for
+`video-streaming-app-backend` in the lookback window — trigger a real one first, e.g.
+`curl -X POST http://localhost:8000/api/v1/updateVideoStatus?videoId=not-a-valid-uuid\&status=queued`,
+and give SigNoz a few seconds to ingest it — and `root_cause_summary` reflects it), then
+either loop back to `fix_proposed` and retry, or
 — on a fresh checkout with no `GITHUB_OWNER`/`GITHUB_REPO`/`GITHUB_APP_INSTALLATION_ID`
 configured, or no real test suite for the sandbox to validate against — exhaust 3
 attempts and land on `escalated`, with an `incident.escalated` line in `agents-worker`'s
@@ -187,9 +236,11 @@ below. The incident is also visible on the frontend's Incidents page.
   sandbox validation → retry → escalation → on-call notification) is real and verified
   working end-to-end; PR/review/deploy (User Stories 2–3) only engage once
   `GITHUB_OWNER`/`GITHUB_REPO`/`GITHUB_APP_INSTALLATION_ID` are configured.
-- No real SigNoz runs in this stack — `fake-signoz` (`agents-service/scripts/fake_signoz.py`)
-  stands in for it, returning a fixed dummy error log for any service queried. It's a
-  local testing aid only, never meant to ship.
+- A real, local SigNoz + OTel Collector runs via `observability/docker-compose.yml` (step
+  3) — `node-backend` is instrumented (`tracing.js`, `logger.js`) and the Log Agent
+  queries SigNoz's real `POST /api/v5/query_range` API, not a stub. The old
+  `fake-signoz` stub (`agents-service/scripts/fake_signoz.py`) still exists in the repo
+  as an offline testing aid but is no longer wired into `docker-compose.yml`.
 - `agents-worker` also can't mount a `Video-Streaming-App` checkout for Graphify on
   macOS+Colima (same `~/Desktop` restriction as the frontend service, above) — it falls
   back to an empty codebase graph and logs a warning, so Context/Dependency Agent
