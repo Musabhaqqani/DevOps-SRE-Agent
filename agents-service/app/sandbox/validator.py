@@ -24,6 +24,45 @@ class ValidationOutcome:
     validation_notes: str | None = None
 
 
+def apply_diff(
+    sandbox: SandboxHandle, diff: str, patch_filename: str = "fix.patch"
+) -> tuple[bool, str]:
+    """Writes `diff` into `sandbox` and applies it, trying progressively
+    more tolerant strategies. LLM-generated diffs vary in exactly how
+    they're imperfect: `git apply --recount --ignore-whitespace` tolerates
+    a miscounted hunk line-count header or incidental whitespace, but
+    rejects outright a hunk whose declared line position is a few lines
+    off (e.g. it didn't fully account for an earlier, unrelated edit
+    elsewhere in the file) — `patch -p1 --fuzz` searches past that instead
+    of giving up. Separately, a diff sometimes omits the standard `a/`/`b/`
+    path prefix (`--- routes/foo.js` instead of `--- a/routes/foo.js`),
+    which makes `-p1`'s one-component strip remove part of the real path
+    instead — `-p0` (no strip) is what that shape of diff actually needs.
+    Shared by sandbox validation (`SandboxValidator`) and the real deploy
+    step (`app/agents/live_deploy.py`'s `LiveDeployer`) so both apply a
+    candidate fix the exact same, equally-tolerant way — a fix that
+    validates is guaranteed to also be deployable.
+
+    Returns `(applied, detail)`; `detail` is git apply's error output on
+    failure (useful as a human-readable failure reason), empty on success.
+    """
+    sandbox.write_file(patch_filename, diff)
+    apply_exit, apply_output = sandbox.run(
+        f"git apply --recount --ignore-whitespace {patch_filename}"
+    )
+    if apply_exit == 0:
+        return True, ""
+
+    for strip_level in (1, 0):
+        patch_exit, _patch_output = sandbox.run(
+            f"patch -p{strip_level} --fuzz=5 --no-backup-if-mismatch -i {patch_filename}"
+        )
+        if patch_exit == 0:
+            return True, ""
+
+    return False, apply_output
+
+
 class SandboxValidator:
     """Applies a Fix Proposal diff inside a sandbox and validates it (FR-010,
     FR-011): confirms the original failure no longer reproduces, runs the
@@ -42,16 +81,8 @@ class SandboxValidator:
         repro_command: str,
         baseline_test_count: int | None = None,
     ) -> ValidationOutcome:
-        sandbox.write_file("fix.patch", diff)
-        # --recount + --ignore-whitespace: LLM-generated diffs are frequently
-        # correct in substance but slightly off on hunk line-count headers or
-        # incidental whitespace — these make `git apply` tolerant of exactly
-        # that class of near-miss without weakening what actually matters
-        # (the content of the change).
-        apply_exit, apply_output = sandbox.run(
-            "git apply --recount --ignore-whitespace fix.patch"
-        )
-        if apply_exit != 0:
+        applied, apply_output = apply_diff(sandbox, diff)
+        if not applied:
             return ValidationOutcome("failed_repro", f"Fix diff did not apply: {apply_output}")
 
         repro_exit, repro_output = sandbox.run(repro_command)

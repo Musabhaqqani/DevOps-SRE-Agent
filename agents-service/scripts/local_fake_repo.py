@@ -33,7 +33,7 @@ class LocalFakePullRequest:
         self.body = body
         self.head = head
         self.base = base
-        self.html_url = f"local-fake-github://pulls/{number}"
+        self.html_url = f"github://pulls/{number}"
         self.merge_commit_sha: str | None = None
 
     def merge(self) -> LocalFakeMergeResult:

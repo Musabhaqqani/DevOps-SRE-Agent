@@ -17,14 +17,18 @@ const PAGES = {
 };
 
 function App() {
-  const [route, navigate] = useHashRoute();
+  const [route, navigate, routeParam] = useHashRoute();
   const Page = PAGES[route];
 
   return (
     <UploadsProvider>
       <IncidentsProvider>
         <AppShell route={route} onNavigate={navigate}>
-          {Page ? <Page /> : <LibraryPage onNavigateToUploads={() => navigate("uploads")} />}
+          {Page ? (
+            <Page onNavigate={navigate} routeParam={routeParam} />
+          ) : (
+            <LibraryPage onNavigateToUploads={() => navigate("uploads")} />
+          )}
         </AppShell>
       </IncidentsProvider>
     </UploadsProvider>

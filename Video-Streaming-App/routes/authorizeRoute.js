@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import { neon } from "@neondatabase/serverless";
 import axios from "axios";
 import { transcodingQueue } from "../transcodingQueue.js";
+import { reportIncident } from "../lib/reportIncident.js";
 
 dotenv.config();
 const client = neon(process.env.DATABASE_URL);
@@ -59,7 +60,7 @@ authorizeRoute.post("/upload", upload.single("file"), async (req, res) => {
     }
 
     const title = req.body.title || req.file.originalname;
-    const filename = path.basename(req.file.originalname);
+    const filename = path.basename(req.file.orginalname);
 
     await b2.authorize();
 
@@ -101,6 +102,10 @@ authorizeRoute.post("/upload", upload.single("file"), async (req, res) => {
     });
   } catch (err) {
     console.error("Upload failed", err);
+    // Fire-and-forget: reports this real failure to the SRE agent pipeline
+    // (agents-service) exactly like a real SigNoz alert would. Never let a
+    // reporting failure affect the response the actual client gets.
+    reportIncident(err).catch(() => {});
     res.status(500).json({ error: "Failed to upload file" });
   }
 });

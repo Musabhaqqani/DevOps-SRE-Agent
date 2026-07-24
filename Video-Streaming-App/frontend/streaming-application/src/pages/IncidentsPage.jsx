@@ -2,15 +2,34 @@ import React, { useEffect, useState } from "react";
 import { useIncidents } from "../context/useIncidents";
 import { isActiveIncident } from "../lib/incidentPipeline";
 import IncidentPipelineStepper from "../components/IncidentPipelineStepper";
-import { AlertTriangleIcon } from "../components/icons";
+import { AlertTriangleIcon, ZapIcon } from "../components/icons";
 
 const DETAIL_POLL_MS = 3000;
 
-const IncidentsPage = () => {
-  const { incidents, isLoading, error, activeCount } = useIncidents();
-  const [selectedId, setSelectedId] = useState(null);
+const IncidentsPage = ({ onNavigate, routeParam }) => {
+  const { incidents, isLoading, error, activeCount, refresh } = useIncidents();
+  const [selectedId, setSelectedId] = useState(routeParam || null);
   const [detail, setDetail] = useState(null);
   const [detailError, setDetailError] = useState("");
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [simulateError, setSimulateError] = useState("");
+
+  const simulateIncident = async () => {
+    setIsSimulating(true);
+    setSimulateError("");
+    try {
+      const res = await fetch("/dev/simulate-incident", { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Unable to simulate an incident right now.");
+      await refresh();
+      if (body.incident_id) setSelectedId(body.incident_id);
+    } catch (err) {
+      console.error("Unable to simulate an incident", err);
+      setSimulateError(err.message);
+    } finally {
+      setIsSimulating(false);
+    }
+  };
 
   const sortedIncidents = [...incidents].sort((a, b) => {
     const aActive = isActiveIncident(a);
@@ -68,6 +87,17 @@ const IncidentsPage = () => {
             {activeCount} active
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={simulateIncident}
+          disabled={isSimulating}
+          className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-sm font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+        >
+          <ZapIcon className="h-4 w-4" />
+          {isSimulating ? "Simulating..." : "Simulate an incident (test)"}
+        </button>
+        {simulateError && <p className="mt-2 text-xs text-rose-300">{simulateError}</p>}
 
         {isLoading ? (
           <div className="mt-6 space-y-3">
@@ -129,14 +159,13 @@ const IncidentsPage = () => {
             {detail.pull_request && (
               <div className="mt-5 rounded-2xl border border-white/10 bg-slate-950/60 p-4">
                 <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Pull request</p>
-                <a
-                  href={detail.pull_request.github_pr_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-1 block truncate text-sm text-cyan-300 underline"
+                <button
+                  type="button"
+                  onClick={() => onNavigate && onNavigate("pull-requests", detail.pull_request.id)}
+                  className="mt-1 block truncate text-left text-sm text-cyan-300 underline"
                 >
                   {detail.pull_request.github_pr_url}
-                </a>
+                </button>
                 {detail.pull_request.review_decision && (
                   <p className="mt-1.5 text-xs text-slate-400">
                     <span

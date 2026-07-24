@@ -9,6 +9,7 @@ import redis.asyncio as redis
 
 from app.agents.devops_pipeline import DevOpsPipelineSimulator
 from app.agents.fixer import FixerOrchestrator, GeminiFixGenerator
+from app.agents.live_deploy import LiveDeployer
 from app.agents.rca.context_agent import ContextAgent
 from app.agents.rca.dependency_agent import DependencyAgent
 from app.agents.rca.log_agent import LogAgent
@@ -134,24 +135,24 @@ async def _handle_pr_rejected(payload: dict, session, graphify_client: GraphifyC
     logger.info("Incident %s now at status=%s", incident.id, incident.status)
 
 
-async def _handle_pr_approved(payload: dict, session) -> None:
+async def _handle_build_triggered(payload: dict, session) -> None:
     incident_id = uuid.UUID(payload["incident_id"])
     deployment_id = uuid.UUID(payload["deployment_id"])
     incident = session.get(Incident, incident_id)
     deployment = session.get(Deployment, deployment_id)
     if incident is None or deployment is None:
-        logger.warning("pr_approved event for unknown incident/deployment %s", payload)
+        logger.warning("build_triggered event for unknown incident/deployment %s", payload)
         return
 
-    logger.info("Running mock DevOps pipeline for incident %s", incident.id)
-    await DevOpsPipelineSimulator(session).run(incident, deployment)
+    logger.info("Running DevOps pipeline for incident %s", incident.id)
+    await DevOpsPipelineSimulator(session, deployer=LiveDeployer()).run(incident, deployment)
     logger.info("Incident %s finished at status=%s", incident.id, incident.status)
 
 
 async def _handle_event(event: dict, session_factory, graphify_client: GraphifyClient) -> None:
     event_type = event["event_type"]
     payload = event["payload"]
-    if event_type not in ("incident_created", "pr_rejected", "pr_approved"):
+    if event_type not in ("incident_created", "pr_rejected", "build_triggered"):
         return
 
     session = session_factory()
@@ -161,7 +162,7 @@ async def _handle_event(event: dict, session_factory, graphify_client: GraphifyC
         elif event_type == "pr_rejected":
             await _handle_pr_rejected(payload, session, graphify_client)
         else:
-            await _handle_pr_approved(payload, session)
+            await _handle_build_triggered(payload, session)
         session.commit()
     except Exception:
         session.rollback()

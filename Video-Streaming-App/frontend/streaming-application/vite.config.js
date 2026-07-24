@@ -28,6 +28,11 @@ export default defineConfig({
         target: 'http://localhost:9000',
         changeOrigin: true,
         secure: false,
+      },
+      '/dev': {
+        target: 'http://localhost:9000',
+        changeOrigin: true,
+        secure: false,
       }
     }
   },

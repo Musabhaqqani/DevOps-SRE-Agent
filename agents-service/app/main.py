@@ -7,7 +7,7 @@ import redis.asyncio as redis
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from app.api import callbacks, deployments, incidents, pull_requests, webhook
+from app.api import callbacks, deployments, dev_tools, incidents, pull_requests, webhook
 from app.integrations.db import get_engine
 
 logging.basicConfig(level=logging.INFO)
@@ -39,3 +39,4 @@ app.include_router(incidents.router)
 app.include_router(callbacks.router)
 app.include_router(pull_requests.router)
 app.include_router(deployments.router)
+app.include_router(dev_tools.router)

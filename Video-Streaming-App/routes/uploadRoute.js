@@ -23,6 +23,9 @@ const storage = multer.diskStorage({
 const upload = multer({ storage: storage });
 
 export const handleUpload = (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "No file was provided" });
+  }
   const lessonId = uuidv4();
   //The video path will be the path where the video is uploaded
   //It can be S3 or any storage, suppose you give an S3, the videoPath must be the url from the S3 bucket

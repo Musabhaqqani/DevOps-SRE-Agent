@@ -61,10 +61,12 @@ const PipelinePage = () => {
   return (
     <div className="flex flex-col gap-6">
       <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
-        <strong className="font-semibold">Mocked for hackathon purposes:</strong> this build pipeline is
-        simulated — there's no real GitHub Actions run behind it yet, just a live, staged progression
-        through the same steps <code className="rounded bg-black/20 px-1 py-0.5">deploy-dev.yml</code>{" "}
-        would run.
+        <strong className="font-semibold">Mocked for hackathon purposes:</strong> checkout/install/
+        tests/provision are staged for a live, presenter-friendly progress bar — no real GitHub Actions
+        run backs those yet. <strong className="font-semibold">Deploy to dev and Health check are
+        real:</strong> the merged fix is actually applied to the running{" "}
+        <code className="rounded bg-black/20 px-1 py-0.5">node-backend</code> service and it's genuinely
+        restarted on it.
       </div>
 
       <section className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20">

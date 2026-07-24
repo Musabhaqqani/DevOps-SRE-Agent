@@ -12,12 +12,17 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       SANDBOX_EXECUTION_TARGET: local
+      # Needed by POST /dev/simulate-incident (app/api/dev_tools.py), which
+      # reads real evidence straight from fake-signoz to build its test
+      # alert — same stub the worker's Log Agent already points at.
+      SIGNOZ_API_URL: http://fake-signoz:3301
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "9000:9000"
     depends_on:
       - redis
+      - fake-signoz
 
   agents-worker:
     build:
@@ -63,10 +68,18 @@ services:
       - ./Video-Streaming-App/.env
     environment:
       REDIS_URL: redis://redis:6379
+      # Real-time incident reporting (lib/reportIncident.js): when a real
+      # request crashes, it signs and POSTs an actual SigNoz-style alert to
+      # agents-api and pushes the real log evidence to fake-signoz — same
+      # secret app/api/webhook.py verifies, same stub the Log Agent queries.
+      AGENTS_API_URL: http://agents-api:9000
+      SIGNOZ_API_URL: http://fake-signoz:3301
+      SIGNOZ_WEBHOOK_SECRET: local-dev-signoz-secret
     ports:
       - "8000:8000"
     depends_on:
       - redis
+      - fake-signoz
 
   frontend:
     image: node:22-slim
