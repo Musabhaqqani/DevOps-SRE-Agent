@@ -57,6 +57,7 @@ class DevOpsPipelineSimulator:
         self._stage_seconds = stage_seconds
 
     async def run(self, incident: Incident, deployment: Deployment) -> None:
+        logger.info("DevOps pipeline starting for incident %s (deployment %s)", incident.id, deployment.id)
         stages = [
             {
                 "name": name,
@@ -101,6 +102,7 @@ class DevOpsPipelineSimulator:
         deployment.completed_at = datetime.now(UTC)
         incident_workflow.transition(incident, "resolved")
         self._session.commit()
+        logger.info("DevOps pipeline succeeded for incident %s (deployment %s)", incident.id, deployment.id)
 
     def _fix_context(self, deployment: Deployment) -> tuple[str, str]:
         pull_request = self._session.get(PullRequest, deployment.pull_request_id)

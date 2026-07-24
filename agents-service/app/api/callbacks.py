@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 import uuid
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from app.models.sandbox import Sandbox
 from app.orchestration import incident_workflow
 from app.sandbox.provisioner import SandboxProvisioner
 
+logger = logging.getLogger("agents_service.callbacks")
 router = APIRouter()
 
 REQUIRED_FAILED_FIELDS = ("deployment_id", "status")
@@ -105,6 +107,7 @@ async def deployment_result(
     """Implements contracts/watchdog-callback.md (FR-018-FR-021). Called by
     `deploy-dev.yml` at the end of a WatchDog-triggered deployment run."""
     if not _verify_bearer_token(request.headers.get("Authorization")):
+        logger.warning("Rejected deployment-result callback: invalid bearer token")
         return JSONResponse(status_code=401, content={"error": "invalid token"})
 
     payload = await request.json()
@@ -135,7 +138,16 @@ async def deployment_result(
     deployment = db.get(Deployment, deployment_id)
     incident = _incident_for_deployment(db, deployment) if deployment else None
     if deployment is None or incident is None:
+        logger.warning("Deployment-result callback for unknown deployment_id %s", deployment_id)
         return JSONResponse(status_code=400, content={"error": "unknown deployment_id"})
+
+    logger.info(
+        "Deployment-result callback: deployment=%s incident=%s status=%s failed_step=%s",
+        deployment.id,
+        incident.id,
+        status,
+        failed_step,
+    )
 
     deployment.completed_at = datetime.now(UTC)
     if payload.get("github_actions_run_id"):
@@ -145,11 +157,13 @@ async def deployment_result(
         deployment.status = "succeeded"
         incident_workflow.transition(incident, "resolved")
         db.commit()
+        logger.info("Incident %s resolved by deployment %s", incident.id, deployment.id)
         return {"incident_status": "resolved"}
 
     try:
         classification = classify_failure(failed_step)
     except UnknownDeployStepError:
+        logger.warning("Unrecognized failed_step %r for deployment %s", failed_step, deployment.id)
         return JSONResponse(
             status_code=400, content={"error": f"unrecognized failed_step: {failed_step!r}"}
         )
@@ -166,4 +180,11 @@ async def deployment_result(
         new_status = "fix_proposed"
 
     db.commit()
+    logger.info(
+        "Deployment %s failed (%s) — incident %s reopened at %s",
+        deployment.id,
+        classification,
+        incident.id,
+        new_status,
+    )
     return {"incident_status": new_status, "failure_classification": classification}

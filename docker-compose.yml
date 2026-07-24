@@ -12,10 +12,21 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       SANDBOX_EXECUTION_TARGET: local
+      # Real SigNoz, run separately via `observability/docker-compose.yml`
+      # (must be up first so the `signoz-net` network below exists) — see
+      # QUICKSTART.md. Used by SignozClient() in POST /dev/simulate-incident
+      # (app/api/dev_tools.py) to query real log evidence.
+      SIGNOZ_API_URL: http://signoz:8080
+      # Ships this service's own logs to real SigNoz (app/observability.py).
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: agents-api
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "9000:9000"
+    networks:
+      - default
+      - signoz-net
     depends_on:
       - redis
 
@@ -32,6 +43,10 @@ services:
       # (must be up first so the `signoz-net` network below exists) — see
       # QUICKSTART.md.
       SIGNOZ_API_URL: http://signoz:8080
+      # Ships this service's own logs (app/observability.py) — separate from
+      # SIGNOZ_API_URL above, which is the Log Agent *querying* SigNoz.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: agents-worker
       SANDBOX_IMAGE: video-streaming-app:latest
       # No VIDEO_STREAMING_APP_CHECKOUT_PATH mount here: this repo lives
       # under ~/Desktop, and macOS blocks Colima from live-mounting that

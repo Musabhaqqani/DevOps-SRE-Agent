@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 from datetime import datetime
 
@@ -15,6 +16,7 @@ from app.models.incident import Incident
 from app.orchestration import incident_workflow
 from app.orchestration.event_bus import EventBus
 
+logger = logging.getLogger("agents_service.webhook")
 router = APIRouter()
 
 CODE_RELATED_TAG = "code-related"
@@ -52,6 +54,11 @@ async def ingest_signoz_alert(payload: dict, db: Session, redis) -> dict:
     if CODE_RELATED_TAG not in (payload.get("alert_rule_tags") or []):
         db.add(alert)
         db.commit()
+        logger.info(
+            "Ignored alert %s for %s — not tagged code-related",
+            payload["alert_rule_id"],
+            payload["service"],
+        )
         return {"ignored": True, "reason": "not tagged code-related"}
 
     service = payload["service"]
@@ -78,6 +85,14 @@ async def ingest_signoz_alert(payload: dict, db: Session, redis) -> dict:
     if not deduplicated:
         event_bus = EventBus(redis)
         await event_bus.publish("incident_created", {"incident_id": str(incident.id)})
+        logger.info("Incident %s created for %s (alert %s)", incident.id, service, alert.signoz_alert_rule_id)
+    else:
+        logger.info(
+            "Alert %s deduplicated into existing incident %s for %s",
+            alert.signoz_alert_rule_id,
+            incident.id,
+            service,
+        )
 
     return {"incident_id": str(incident.id), "deduplicated": deduplicated}
 
@@ -89,15 +104,18 @@ async def receive_signoz_alert(request: Request, db: Session = Depends(get_db)):
     body = await request.body()
     secret = os.environ["SIGNOZ_WEBHOOK_SECRET"]
     if not verify_signature(secret, body, request.headers.get("X-Signoz-Signature")):
+        logger.warning("Rejected SigNoz webhook delivery: invalid signature")
         return JSONResponse(status_code=401, content={"error": "invalid signature"})
 
     try:
         payload = json.loads(body)
     except json.JSONDecodeError:
+        logger.warning("Rejected SigNoz webhook delivery: malformed JSON body")
         return JSONResponse(status_code=400, content={"error": "malformed JSON body"})
 
     missing = [field for field in REQUIRED_FIELDS if field not in payload]
     if missing:
+        logger.warning("Rejected SigNoz webhook delivery: missing field(s) %s", missing)
         return JSONResponse(
             status_code=400, content={"error": f"missing required field(s): {', '.join(missing)}"}
         )

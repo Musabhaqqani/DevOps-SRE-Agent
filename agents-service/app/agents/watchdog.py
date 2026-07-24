@@ -1,9 +1,13 @@
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.integrations.github_client import GitHubClient, RepoHandle
 from app.models.deployment import Deployment
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
+
+logger = logging.getLogger("agents_service.watchdog")
 
 DEPLOY_WORKFLOW_FILE = "deploy-dev.yml"
 
@@ -67,5 +71,13 @@ class WatchDogAgent:
             DEPLOY_WORKFLOW_FILE,
             self._ref,
             inputs={"deploymentId": str(deployment.id)},
+        )
+        logger.info(
+            "WatchDog triggered %s for incident %s (PR #%s, deployment %s, commit %s)",
+            DEPLOY_WORKFLOW_FILE,
+            incident.id,
+            pull_request.github_pr_number,
+            deployment.id,
+            source_commit,
         )
         return deployment

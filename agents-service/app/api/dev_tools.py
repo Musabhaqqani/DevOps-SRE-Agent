@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Request
@@ -8,6 +9,7 @@ from app.api.webhook import CODE_RELATED_TAG, ingest_signoz_alert
 from app.integrations.db import get_db
 from app.integrations.signoz_client import SignozClient
 
+logger = logging.getLogger("agents_service.dev_tools")
 router = APIRouter()
 
 # fake-signoz (scripts/fake_signoz.py) only ever describes this one service —
@@ -26,10 +28,12 @@ async def simulate_incident(request: Request, db: Session = Depends(get_db)) -> 
     log evidence, not a fabricated one, letting a demo run the full RCA ->
     Fixer -> sandbox -> PR pipeline from the UI without hand-signing a
     webhook payload via curl."""
+    logger.info("Simulate-incident triggered for %s", SIMULATED_SERVICE)
     now = datetime.now(UTC)
     client = SignozClient()
     logs = client.fetch_logs(SIMULATED_SERVICE, since=now - timedelta(hours=1), until=now)
     if not logs:
+        logger.warning("Simulate-incident: no log evidence available for %s", SIMULATED_SERVICE)
         return JSONResponse(
             status_code=502,
             content={"error": "fake-signoz has no log evidence to build a test alert from"},

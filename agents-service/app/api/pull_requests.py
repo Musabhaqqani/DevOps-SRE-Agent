@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime
 
@@ -13,6 +14,7 @@ from app.models.pull_request import PullRequest
 from app.orchestration.event_bus import EventBus
 from app.orchestration.repo_factory import build_review_and_watchdog
 
+logger = logging.getLogger("agents_service.pull_requests")
 router = APIRouter()
 
 
@@ -100,6 +102,7 @@ async def approve_pull_request(
 
     review_cycle.approve(incident, pull_request, rationale)
     db.commit()
+    logger.info("PR %s approved for incident %s", pull_request.id, incident.id)
 
     return {"status": "approved", "incident_status": incident.status}
 
@@ -135,6 +138,12 @@ async def trigger_build(
     event_bus = EventBus(request.app.state.redis)
     await event_bus.publish(
         "build_triggered", {"incident_id": str(incident.id), "deployment_id": str(deployment.id)}
+    )
+    logger.info(
+        "Build triggered for incident %s (PR %s, deployment %s)",
+        incident.id,
+        pull_request.id,
+        deployment.id,
     )
 
     return {
@@ -179,5 +188,6 @@ async def reject_pull_request(
     await event_bus.publish(
         "pr_rejected", {"incident_id": str(incident.id), "feedback_notes": feedback_notes}
     )
+    logger.info("PR %s rejected for incident %s: %s", pull_request.id, incident.id, feedback_notes)
 
     return {"status": "rejected", "incident_status": incident.status}

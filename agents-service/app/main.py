@@ -9,8 +9,9 @@ from sqlalchemy import text
 
 from app.api import callbacks, deployments, dev_tools, incidents, pull_requests, webhook
 from app.integrations.db import get_engine
+from app.observability import configure_logging
 
-logging.basicConfig(level=logging.INFO)
+configure_logging()
 logger = logging.getLogger("agents_service")
 
 

@@ -20,13 +20,14 @@ from app.knowledge_base.incident_history import IncidentHistoryRepository
 from app.models.deployment import Deployment
 from app.models.incident import Incident
 from app.models.sandbox import Sandbox
+from app.observability import configure_logging
 from app.orchestration.event_bus import EventBus
 from app.orchestration.incident_cycle import IncidentCycle
 from app.orchestration.repo_factory import build_review_and_watchdog
 from app.sandbox.provisioner import DockerSandboxHandle, SandboxProvisioner
 from app.sandbox.validator import SandboxValidator
 
-logging.basicConfig(level=logging.INFO)
+configure_logging()
 logger = logging.getLogger("agents_worker")
 
 CONSUMER_GROUP = "agents-workers"

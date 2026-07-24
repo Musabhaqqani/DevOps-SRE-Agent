@@ -251,7 +251,9 @@ class FixerOrchestrator:
             "dependencies": dependencies,
             "similar_incidents": [entry.summary for entry in history],
         }
-        return RootCauseAnalysis(summary=self._summarize(incident, evidence), evidence=evidence)
+        analysis = RootCauseAnalysis(summary=self._summarize(incident, evidence), evidence=evidence)
+        logger.info("RCA for incident %s: %s", incident.id, analysis.summary)
+        return analysis
 
     def _summarize(self, incident: Incident, evidence: dict[str, Any]) -> str:
         dependency_count = len(evidence["dependencies"].get("upstream", [])) + len(
@@ -273,6 +275,12 @@ class FixerOrchestrator:
         previous_attempt_notes: str | None = None,
         sandbox_handle: Any | None = None,
     ) -> FixProposal:
+        logger.info(
+            "Generating fix for incident %s attempt %s using %s",
+            incident.id,
+            attempt_number,
+            type(self._fix_generator).__name__,
+        )
         try:
             diff = self._fix_generator.propose_fix(
                 incident, analysis.evidence, previous_attempt_notes, sandbox_handle=sandbox_handle
@@ -291,6 +299,13 @@ class FixerOrchestrator:
                 attempt_number,
             )
             diff = f"# fix generation failed for {incident.service} (attempt {attempt_number})\n"
+        else:
+            logger.info(
+                "Fix proposal ready for incident %s attempt %s (%d line(s))",
+                incident.id,
+                attempt_number,
+                diff.count("\n"),
+            )
         return FixProposal(
             incident_id=incident.id,
             attempt_number=attempt_number,
