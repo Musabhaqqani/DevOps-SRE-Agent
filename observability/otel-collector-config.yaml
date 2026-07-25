@@ -12,6 +12,13 @@ receivers:
         endpoint: 0.0.0.0:4317
       http:
         endpoint: 0.0.0.0:4318
+  # Per-container CPU/memory utilization (container.cpu.utilization,
+  # container.memory.percent, resource-tagged with container.name) — backs
+  # the 30% CPU/memory alert rules on signoz-node-backend-1. Needs
+  # /var/run/docker.sock mounted (docker-compose.yml) and `user: root`.
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 15s
   prometheus:
     config:
       global:
@@ -106,6 +113,10 @@ service:
       exporters: [signozclickhousemetrics, metadataexporter, signozmeter]
     metrics/prometheus:
       receivers: [prometheus]
+      processors: [batch]
+      exporters: [signozclickhousemetrics, metadataexporter, signozmeter]
+    metrics/docker:
+      receivers: [docker_stats]
       processors: [batch]
       exporters: [signozclickhousemetrics, metadataexporter, signozmeter]
     logs:

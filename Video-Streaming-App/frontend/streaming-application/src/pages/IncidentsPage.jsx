@@ -69,6 +69,12 @@ const IncidentsPage = ({ onNavigate, routeParam }) => {
     if (!selectedId) return undefined;
 
     let cancelled = false;
+    let timer = null;
+    // setInterval fires on a fixed clock regardless of whether the previous
+    // fetch finished — under real backend latency (remote Postgres), a slow
+    // response means the next poll fires while the first is still in
+    // flight, piling up concurrent requests that make things progressively
+    // slower. Reschedule only after each fetch settles instead.
     const fetchDetail = async () => {
       try {
         const res = await fetch(`/incidents/${selectedId}`);
@@ -81,15 +87,16 @@ const IncidentsPage = ({ onNavigate, routeParam }) => {
       } catch (err) {
         console.error("Unable to load incident detail", err);
         if (!cancelled) setDetailError("Unable to load this incident's detail right now.");
+      } finally {
+        if (!cancelled) timer = window.setTimeout(fetchDetail, DETAIL_POLL_MS);
       }
     };
 
     setDetail(null);
     fetchDetail();
-    const timer = window.setInterval(fetchDetail, DETAIL_POLL_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, [selectedId]);
 

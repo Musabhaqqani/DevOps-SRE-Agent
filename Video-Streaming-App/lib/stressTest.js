@@ -1,6 +1,7 @@
 import os from "node:os";
 import crypto from "node:crypto";
 import { reportIncident } from "./reportIncident.js";
+import { logger } from "../logger.js";
 
 // Real load against the app's own already-mounted routes (routes/authorizeRoute.js)
 // — an external load generator, not a synthetic CPU-burn/memory-balloon endpoint.
@@ -34,6 +35,8 @@ const SCENARIOS = {
       { method: "GET", path: "/api/v1/getAllUploads" },
     ],
     errorRateThreshold: 0.3,
+    sourceFile: "routes/authorizeRoute.js",
+    sourceContext: "getDashboardData/getAllUploads (DB query + B2 auth per request)",
   },
   memory: {
     label: "Memory exhaustion",
@@ -41,6 +44,8 @@ const SCENARIOS = {
     // URL per row) — sustained concurrency grows per-request buffers.
     requests: () => [{ method: "GET", path: "/api/v1/getAllUploads" }],
     errorRateThreshold: 0.3,
+    sourceFile: "routes/authorizeRoute.js",
+    sourceContext: "getAllUploads (LIMIT 200 rows, one B2 signed URL per row)",
   },
   latency: {
     label: "Latency injection",
@@ -57,6 +62,13 @@ const SCENARIOS = {
       },
     ],
     p95ThresholdMs: 2000,
+    // Not just a latency check: if getSignedUrl starts failing outright (a
+    // dead-fast B2 auth rejection, say) rather than merely slowing down,
+    // p95 latency alone can look fine while every request fails — that
+    // failure mode is still worth reporting, so check the error rate too.
+    errorRateThreshold: 0.3,
+    sourceFile: "routes/authorizeRoute.js",
+    sourceContext: "getSignedUrl (DB insert + B2 getUploadUrl per request, no timeout/backpressure control)",
   },
   error: {
     label: "Error injection",
@@ -69,6 +81,8 @@ const SCENARIOS = {
       { method: "GET", path: `/api/v1/video-status/${randomNonexistentUuid()}` },
     ],
     errorRateThreshold: 0.5,
+    sourceFile: "routes/authorizeRoute.js",
+    sourceContext: "GET /video-status/:id (catch block swallows the DB error without logging it)",
   },
 };
 
@@ -177,6 +191,21 @@ export async function runScenario({ scenario, durationSeconds = 10, concurrency 
           config.errorRateThreshold * 100
         ).toFixed(0)}%)`
       : `p95 latency ${p95LatencyMs}ms over ${requests} requests (threshold ${config.p95ThresholdMs}ms)`;
+
+    // The RCA Log Agent's evidence comes from a live SigNoz query over this
+    // window (agents-service/app/integrations/signoz_client.py), not from
+    // the webhook payload reportIncident() sends below — so unless a real,
+    // file-referencing log actually reaches SigNoz, the Fixer has nothing to
+    // ground a diff in and fabricates a file that doesn't exist. None of the
+    // routes these scenarios exercise log anything on their own (a slow-but-
+    // successful request logs nothing; video-status's catch block swallows
+    // its error silently), so emit that evidence here — the one place that
+    // already knows which real file/handler is actually implicated.
+    logger.error(
+      `Stress test (${config.label}) breach: ${detail} — sustained load against ${config.sourceContext}`,
+      { trace: `at ${config.sourceFile}` }
+    );
+
     const incidentError = new Error(`Stress test (${config.label}): ${detail}`);
     const result = await reportIncident(incidentError, { alertRuleId: `stress-test-${scenario}` });
     if (result && result.incident_id) {

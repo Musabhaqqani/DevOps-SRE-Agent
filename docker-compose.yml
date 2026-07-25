@@ -34,6 +34,11 @@ services:
     build:
       context: ./agents-service
     entrypoint: ["python", "-m", "app.worker"]
+    # Backstop only — app/worker.py's main loop now catches transient Redis
+    # errors itself instead of crashing; this covers whatever still gets
+    # through (OOM, a genuine unhandled bug, etc.) so an incident can't get
+    # silently orphaned by the whole process dying.
+    restart: unless-stopped
     env_file:
       - ./agents-service/.env
     environment:

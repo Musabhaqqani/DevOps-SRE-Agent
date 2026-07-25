@@ -28,6 +28,30 @@ def _pr_context(db: Session, pull_request: PullRequest) -> tuple[FixProposal, In
     return fix_proposal, incident
 
 
+def _pr_contexts_batch(
+    db: Session, pull_requests: list[PullRequest]
+) -> dict[uuid.UUID, tuple[FixProposal, Incident]]:
+    """Batched counterpart to `_pr_context` for list views — 2 queries total
+    for the whole page instead of 2 queries per PR (each is a separate
+    round-trip to the remote Neon instance)."""
+    if not pull_requests:
+        return {}
+    fix_proposal_ids = [pr.fix_proposal_id for pr in pull_requests]
+    fix_proposals = {
+        fp.id: fp
+        for fp in db.scalars(select(FixProposal).where(FixProposal.id.in_(fix_proposal_ids)))
+    }
+    incident_ids = [fp.incident_id for fp in fix_proposals.values()]
+    incidents = {
+        incident.id: incident
+        for incident in db.scalars(select(Incident).where(Incident.id.in_(incident_ids)))
+    }
+    return {
+        pr.id: (fix_proposals[pr.fix_proposal_id], incidents[fix_proposals[pr.fix_proposal_id].incident_id])
+        for pr in pull_requests
+    }
+
+
 def _serialize(pull_request: PullRequest, fix_proposal: FixProposal, incident: Incident) -> dict:
     return {
         "id": str(pull_request.id),
@@ -56,11 +80,10 @@ def list_pull_requests(db: Session = Depends(get_db)) -> list[dict]:
     review UI's list view (item 3/5: a mocked GitHub-style PR list, not a
     real GitHub integration)."""
     pull_requests = db.scalars(select(PullRequest).order_by(PullRequest.created_at.desc())).all()
-    result = []
-    for pull_request in pull_requests:
-        fix_proposal, incident = _pr_context(db, pull_request)
-        result.append(_serialize(pull_request, fix_proposal, incident))
-    return result
+    contexts = _pr_contexts_batch(db, pull_requests)
+    return [
+        _serialize(pull_request, *contexts[pull_request.id]) for pull_request in pull_requests
+    ]
 
 
 @router.get("/pull-requests/{pull_request_id}")

@@ -27,8 +27,28 @@ def _latest_pull_request(db: Session, incident_id: uuid.UUID) -> PullRequest | N
     return db.scalars(stmt).first()
 
 
-def _serialize_summary(db: Session, incident: Incident) -> dict:
-    pull_request = _latest_pull_request(db, incident.id)
+def _latest_pull_requests_by_incident(
+    db: Session, incident_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, PullRequest]:
+    """Batched counterpart to `_latest_pull_request` for list views — one
+    query for every incident's latest PR instead of one query per incident
+    (each round-trip to the remote Neon instance costs real latency, so an
+    N-incident list view was paying N sequential round-trips just for this)."""
+    if not incident_ids:
+        return {}
+    stmt = (
+        select(PullRequest, FixProposal.incident_id)
+        .join(FixProposal, PullRequest.fix_proposal_id == FixProposal.id)
+        .where(FixProposal.incident_id.in_(incident_ids))
+        .order_by(PullRequest.created_at.desc())
+    )
+    latest: dict[uuid.UUID, PullRequest] = {}
+    for pull_request, incident_id in db.execute(stmt).all():
+        latest.setdefault(incident_id, pull_request)  # first row per id wins (desc order)
+    return latest
+
+
+def _serialize_summary(incident: Incident, pull_request: PullRequest | None) -> dict:
     return {
         "id": str(incident.id),
         "status": incident.status,
@@ -49,7 +69,8 @@ def list_incidents(db: Session = Depends(get_db)) -> list[dict]:
     (contracts/incidents-api.md). Every field traces back to persisted
     Incident state, never a fabricated value (Constitution Principle III)."""
     incidents = db.scalars(select(Incident).order_by(Incident.created_at.desc())).all()
-    return [_serialize_summary(db, incident) for incident in incidents]
+    latest_prs = _latest_pull_requests_by_incident(db, [incident.id for incident in incidents])
+    return [_serialize_summary(incident, latest_prs.get(incident.id)) for incident in incidents]
 
 
 @router.get("/incidents/{incident_id}")

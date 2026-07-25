@@ -186,9 +186,23 @@ async def main() -> None:
     logger.info("agents-worker started, consumer=%s", consumer_name)
     try:
         while True:
-            events = await event_bus.read(
-                CONSUMER_GROUP, consumer_name, count=1, block_ms=read_block_ms
-            )
+            try:
+                events = await event_bus.read(
+                    CONSUMER_GROUP, consumer_name, count=1, block_ms=read_block_ms
+                )
+            except Exception:
+                # A transient Redis error here (real timeouts under real load —
+                # e.g. the CPU-spike stress-test scenario genuinely contends
+                # the host) must not kill the whole worker: an unhandled crash
+                # drops whatever event was about to be delivered and orphans
+                # it — event_bus.py's "resumable delivery" docstring only
+                # holds for messages that get gracefully acked, not a hard
+                # process crash — leaving that incident stuck at `received`
+                # forever, since dedup never republishes for it. Log and
+                # retry instead of dying.
+                logger.exception("Transient error reading incident events — retrying")
+                await asyncio.sleep(2)
+                continue
             for message_id, event in events:
                 await _handle_event(event, session_factory, graphify_client)
                 await event_bus.ack(CONSUMER_GROUP, message_id)

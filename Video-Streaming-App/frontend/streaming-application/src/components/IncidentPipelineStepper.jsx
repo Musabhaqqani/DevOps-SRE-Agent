@@ -37,6 +37,24 @@ const VALIDATION_RESULT_LABELS = {
 // but also never quietly hide real data).
 const describeLogEntry = (log) => log.message || JSON.stringify(log);
 
+// evidence.logs is the Log Agent's raw, unfiltered evidence window (up to
+// 100 rows, every severity, straight from SigNoz) — useful for RCA, but
+// "What went wrong" should only surface what actually went wrong: real
+// errors, not info-level chatter ("Server is listening at 8000") or the
+// same recurring warning logged once per request.
+const getDisplayableErrorLogs = (logs) => {
+  const seen = new Set();
+  const errors = [];
+  for (const log of logs) {
+    if ((log.severity || "").toLowerCase() !== "error") continue;
+    const description = describeLogEntry(log);
+    if (seen.has(description)) continue;
+    seen.add(description);
+    errors.push(log);
+  }
+  return errors;
+};
+
 const RootCauseSummary = ({ incident }) => {
   if (!incident.root_cause_summary) return null;
 
@@ -51,7 +69,7 @@ const RootCauseSummary = ({ incident }) => {
 };
 
 const EvidenceLogs = ({ evidence }) => {
-  const logs = evidence?.logs ?? [];
+  const logs = getDisplayableErrorLogs(evidence?.logs ?? []);
   if (logs.length === 0) return null;
 
   return (

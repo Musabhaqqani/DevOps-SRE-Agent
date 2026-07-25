@@ -134,6 +134,11 @@ services:
     !!merge <<: *db-depend
     image: signoz/signoz-otel-collector:${OTELCOL_TAG:-v0.144.5}
     container_name: signoz-otel-collector
+    # Needed for the docker_stats receiver (container.cpu.utilization /
+    # container.memory.percent, used by the CPU/memory alert rules) to read
+    # the Docker daemon socket below — the image's default non-root user
+    # doesn't have permission to open it.
+    user: root
     entrypoint:
       - /bin/sh
     command:
@@ -144,6 +149,7 @@ services:
     volumes:
       - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
       - ./common/signoz/otel-collector-opamp-config.yaml:/etc/manager-config.yaml
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - OTEL_RESOURCE_ATTRIBUTES=host.name=signoz-host,os.type=linux
       - LOW_CARDINAL_EXCEPTION_GROUPING=false

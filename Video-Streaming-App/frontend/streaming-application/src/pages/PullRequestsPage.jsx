@@ -67,9 +67,22 @@ const PullRequestsPage = ({ onNavigate, routeParam }) => {
   }, []);
 
   useEffect(() => {
-    fetchPullRequests();
-    const timer = window.setInterval(fetchPullRequests, POLL_MS);
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    let timer = null;
+    // setInterval fires on a fixed clock regardless of whether the previous
+    // fetch finished — under real backend latency (remote Postgres), a slow
+    // response means the next poll fires while the first is still in
+    // flight, piling up concurrent requests that make things progressively
+    // slower. Reschedule only after each fetch settles instead.
+    const poll = async () => {
+      await fetchPullRequests();
+      if (!cancelled) timer = window.setTimeout(poll, POLL_MS);
+    };
+    poll();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [fetchPullRequests]);
 
   useEffect(() => {
