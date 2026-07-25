@@ -1,6 +1,10 @@
 import httpx
 import pytest
-from app.integrations.gemini_client import RATE_LIMIT_MAX_DELAY_SECONDS, GeminiClient
+from app.integrations.gemini_client import (
+    RATE_LIMIT_MAX_DELAY_SECONDS,
+    GeminiClient,
+    _usage_attributes,
+)
 
 VALID_RESPONSE = {"candidates": [{"content": {"parts": [{"text": "the diff"}]}}]}
 
@@ -158,3 +162,24 @@ def test_an_empty_content_response_is_retried_like_any_other_failure(
 
     assert GeminiClient().generate_text("prompt") == "the diff"
     assert calls["count"] == 2
+
+
+def test_usage_metadata_is_extracted_from_a_successful_response():
+    payload = {
+        "candidates": [{"content": {"parts": [{"text": "the diff"}]}}],
+        "usageMetadata": {
+            "promptTokenCount": 120,
+            "candidatesTokenCount": 45,
+            "thoughtsTokenCount": 30,
+        },
+    }
+
+    assert _usage_attributes(payload) == {
+        "gen_ai.usage.input_tokens": 120,
+        "gen_ai.usage.output_tokens": 45,
+        "gemini.usage.thoughts_tokens": 30,
+    }
+
+
+def test_usage_metadata_extraction_tolerates_a_missing_field():
+    assert _usage_attributes({"candidates": []}) == {}

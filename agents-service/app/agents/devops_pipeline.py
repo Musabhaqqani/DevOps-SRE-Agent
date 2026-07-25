@@ -13,6 +13,7 @@ from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
 from app.orchestration import incident_workflow
+from app.tracing import tracer
 
 logger = logging.getLogger("agents_service.devops_pipeline")
 
@@ -57,52 +58,68 @@ class DevOpsPipelineSimulator:
         self._stage_seconds = stage_seconds
 
     async def run(self, incident: Incident, deployment: Deployment) -> None:
-        logger.info("DevOps pipeline starting for incident %s (deployment %s)", incident.id, deployment.id)
-        stages = [
-            {
-                "name": name,
-                "label": label,
-                "status": "pending",
-                "started_at": None,
-                "completed_at": None,
-            }
-            for name, label in PIPELINE_STAGES
-        ]
-        deployment.pipeline_stages = [dict(stage) for stage in stages]
-        self._session.commit()
+        with tracer.start_as_current_span(
+            "devops_pipeline.run",
+            attributes={"incident.id": str(incident.id), "deployment.id": str(deployment.id)},
+        ) as span:
+            logger.info(
+                "DevOps pipeline starting for incident %s (deployment %s)",
+                incident.id,
+                deployment.id,
+            )
+            stages = [
+                {
+                    "name": name,
+                    "label": label,
+                    "status": "pending",
+                    "started_at": None,
+                    "completed_at": None,
+                }
+                for name, label in PIPELINE_STAGES
+            ]
+            deployment.pipeline_stages = [dict(stage) for stage in stages]
+            self._session.commit()
 
-        diff, source_commit = self._fix_context(deployment)
+            diff, source_commit = self._fix_context(deployment)
 
-        for index, (name, _label) in enumerate(PIPELINE_STAGES):
-            self._mark(stages, index, "running", deployment)
+            for index, (name, _label) in enumerate(PIPELINE_STAGES):
+                self._mark(stages, index, "running", deployment)
 
-            if name == "deploy_to_dev":
-                try:
-                    self._deployer.deploy(diff, source_commit)
-                except LiveDeployError as exc:
-                    logger.exception("Live deploy failed for incident %s", incident.id)
-                    self._mark(stages, index, "failed", deployment)
-                    self._fail(incident, deployment, name, str(exc))
-                    return
-            elif name == "health_check":
-                healthy, detail = await self._check_health()
-                if not healthy:
-                    logger.warning(
-                        "Post-deploy health check failed for incident %s: %s", incident.id, detail
-                    )
-                    self._mark(stages, index, "failed", deployment)
-                    self._fail(incident, deployment, name, detail)
-                    return
-            elif name in SIMULATED_STAGES:
-                await asyncio.sleep(self._stage_seconds)
+                if name == "deploy_to_dev":
+                    try:
+                        self._deployer.deploy(diff, source_commit)
+                    except LiveDeployError as exc:
+                        span.record_exception(exc, escaped=False)
+                        logger.exception("Live deploy failed for incident %s", incident.id)
+                        self._mark(stages, index, "failed", deployment)
+                        self._fail(incident, deployment, name, str(exc))
+                        return
+                elif name == "health_check":
+                    healthy, detail = await self._check_health()
+                    if not healthy:
+                        span.add_event("devops_pipeline.health_check_failed", {"detail": detail})
+                        logger.warning(
+                            "Post-deploy health check failed for incident %s: %s",
+                            incident.id,
+                            detail,
+                        )
+                        self._mark(stages, index, "failed", deployment)
+                        self._fail(incident, deployment, name, detail)
+                        return
+                elif name in SIMULATED_STAGES:
+                    await asyncio.sleep(self._stage_seconds)
 
-            self._mark(stages, index, "succeeded", deployment)
+                self._mark(stages, index, "succeeded", deployment)
 
-        deployment.status = "succeeded"
-        deployment.completed_at = datetime.now(UTC)
-        incident_workflow.transition(incident, "resolved")
-        self._session.commit()
-        logger.info("DevOps pipeline succeeded for incident %s (deployment %s)", incident.id, deployment.id)
+            deployment.status = "succeeded"
+            deployment.completed_at = datetime.now(UTC)
+            incident_workflow.transition(incident, "resolved")
+            self._session.commit()
+            logger.info(
+                "DevOps pipeline succeeded for incident %s (deployment %s)",
+                incident.id,
+                deployment.id,
+            )
 
     def _fix_context(self, deployment: Deployment) -> tuple[str, str]:
         pull_request = self._session.get(PullRequest, deployment.pull_request_id)

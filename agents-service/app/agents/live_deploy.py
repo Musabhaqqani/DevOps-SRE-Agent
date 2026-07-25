@@ -7,6 +7,7 @@ import docker
 
 from app.sandbox.provisioner import DockerSandboxHandle, SandboxProvisioner
 from app.sandbox.validator import apply_diff
+from app.tracing import tracer
 
 logger = logging.getLogger("agents_service.live_deploy")
 
@@ -58,33 +59,44 @@ class LiveDeployer:
         """Returns the new image id on success. Raises LiveDeployError with
         a human-readable reason otherwise — diff didn't apply, or the
         replacement node-backend container didn't come up healthy."""
-        logger.info("Live deploy starting: applying fix diff onto %s at %s", self._image, source_commit)
-        original_cmd = self._client.images.get(self._image).attrs["Config"]["Cmd"]
-
-        container = self._provisioner.provision(self._image, source_commit or "HEAD")
-        try:
-            handle = DockerSandboxHandle(container, workdir=self._workdir)
-            applied, apply_output = apply_diff(handle, diff)
-            if not applied:
-                logger.warning("Live deploy: fix diff did not apply — %s", apply_output)
-                raise LiveDeployError(f"Fix diff did not apply to the live image: {apply_output}")
-
-            # SandboxProvisioner starts containers with `command="sleep
-            # infinity"` (so validation/patching has something to exec into)
-            # — commit() would otherwise bake that override in as the new
-            # image's own default command instead of the real server
-            # entrypoint. Restore the base image's actual Cmd explicitly.
-            new_image = container.commit(
-                repository=IMAGE_REPOSITORY,
-                tag=IMAGE_TAG,
-                changes=f"CMD {json.dumps(original_cmd)}",
+        with tracer.start_as_current_span(
+            "live_deploy.deploy",
+            attributes={"deploy.image": self._image, "deploy.source_commit": source_commit},
+        ) as span:
+            logger.info(
+                "Live deploy starting: applying fix diff onto %s at %s", self._image, source_commit
             )
-            logger.info("Live deploy: committed new image %s, replacing node-backend", new_image.id)
-            self._replace_node_backend(new_image.id)
-            logger.info("Live deploy succeeded: node-backend now running %s", new_image.id)
-            return new_image.id
-        finally:
-            self._provisioner.tear_down(container.id)
+            original_cmd = self._client.images.get(self._image).attrs["Config"]["Cmd"]
+
+            container = self._provisioner.provision(self._image, source_commit or "HEAD")
+            try:
+                handle = DockerSandboxHandle(container, workdir=self._workdir)
+                applied, apply_output = apply_diff(handle, diff)
+                if not applied:
+                    logger.warning("Live deploy: fix diff did not apply — %s", apply_output)
+                    raise LiveDeployError(
+                        f"Fix diff did not apply to the live image: {apply_output}"
+                    )
+
+                # SandboxProvisioner starts containers with `command="sleep
+                # infinity"` (so validation/patching has something to exec into)
+                # — commit() would otherwise bake that override in as the new
+                # image's own default command instead of the real server
+                # entrypoint. Restore the base image's actual Cmd explicitly.
+                new_image = container.commit(
+                    repository=IMAGE_REPOSITORY,
+                    tag=IMAGE_TAG,
+                    changes=f"CMD {json.dumps(original_cmd)}",
+                )
+                logger.info(
+                    "Live deploy: committed new image %s, replacing node-backend", new_image.id
+                )
+                self._replace_node_backend(new_image.id)
+                logger.info("Live deploy succeeded: node-backend now running %s", new_image.id)
+                span.set_attribute("deploy.new_image_id", new_image.id)
+                return new_image.id
+            finally:
+                self._provisioner.tear_down(container.id)
 
     def _replace_node_backend(self, image_id: str) -> None:
         matches = self._client.containers.list(

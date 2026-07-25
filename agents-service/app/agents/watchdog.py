@@ -6,6 +6,7 @@ from app.integrations.github_client import GitHubClient, RepoHandle
 from app.models.deployment import Deployment
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
+from app.tracing import tracer
 
 logger = logging.getLogger("agents_service.watchdog")
 
@@ -34,11 +35,17 @@ def classify_failure(failed_step: str) -> str:
     FR-020, FR-021): build/test/application-start steps are code-caused;
     environment/secrets/infrastructure-provisioning steps are
     configuration-caused (research.md §6)."""
-    if failed_step in CODE_CAUSED_STEPS:
-        return "code_caused"
-    if failed_step in CONFIG_CAUSED_STEPS:
-        return "config_caused"
-    raise UnknownDeployStepError(failed_step)
+    with tracer.start_as_current_span(
+        "watchdog.classify_failure", attributes={"watchdog.failed_step": failed_step}
+    ) as span:
+        if failed_step in CODE_CAUSED_STEPS:
+            classification = "code_caused"
+        elif failed_step in CONFIG_CAUSED_STEPS:
+            classification = "config_caused"
+        else:
+            raise UnknownDeployStepError(failed_step)
+        span.set_attribute("watchdog.failure_classification", classification)
+        return classification
 
 
 class WatchDogAgent:
@@ -54,30 +61,38 @@ class WatchDogAgent:
         self._ref = ref
 
     def deploy(self, incident: Incident, pull_request: PullRequest) -> Deployment:
-        merged_pr = self._repo.get_pull(pull_request.github_pr_number)
-        source_commit = getattr(merged_pr, "merge_commit_sha", None)
+        with tracer.start_as_current_span(
+            "watchdog.deploy",
+            attributes={
+                "incident.id": str(incident.id),
+                "pull_request.github_pr_number": pull_request.github_pr_number,
+            },
+        ) as span:
+            merged_pr = self._repo.get_pull(pull_request.github_pr_number)
+            source_commit = getattr(merged_pr, "merge_commit_sha", None)
 
-        deployment = Deployment(
-            pull_request_id=pull_request.id,
-            github_actions_run_id="",  # unknown until deploy-dev.yml reports back
-            status="running",
-            source_commit=source_commit,
-        )
-        self._session.add(deployment)
-        self._session.flush()
+            deployment = Deployment(
+                pull_request_id=pull_request.id,
+                github_actions_run_id="",  # unknown until deploy-dev.yml reports back
+                status="running",
+                source_commit=source_commit,
+            )
+            self._session.add(deployment)
+            self._session.flush()
 
-        self._github_client.trigger_workflow(
-            self._repo,
-            DEPLOY_WORKFLOW_FILE,
-            self._ref,
-            inputs={"deploymentId": str(deployment.id)},
-        )
-        logger.info(
-            "WatchDog triggered %s for incident %s (PR #%s, deployment %s, commit %s)",
-            DEPLOY_WORKFLOW_FILE,
-            incident.id,
-            pull_request.github_pr_number,
-            deployment.id,
-            source_commit,
-        )
-        return deployment
+            self._github_client.trigger_workflow(
+                self._repo,
+                DEPLOY_WORKFLOW_FILE,
+                self._ref,
+                inputs={"deploymentId": str(deployment.id)},
+            )
+            span.set_attribute("deployment.id", str(deployment.id))
+            logger.info(
+                "WatchDog triggered %s for incident %s (PR #%s, deployment %s, commit %s)",
+                DEPLOY_WORKFLOW_FILE,
+                incident.id,
+                pull_request.github_pr_number,
+                deployment.id,
+                source_commit,
+            )
+            return deployment

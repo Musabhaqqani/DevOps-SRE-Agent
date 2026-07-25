@@ -6,6 +6,7 @@ from pathlib import Path
 
 import networkx as nx
 import redis.asyncio as redis
+from opentelemetry import trace
 
 from app.agents.devops_pipeline import DevOpsPipelineSimulator
 from app.agents.fixer import FixerOrchestrator, GeminiFixGenerator
@@ -26,8 +27,10 @@ from app.orchestration.incident_cycle import IncidentCycle
 from app.orchestration.repo_factory import build_review_and_watchdog
 from app.sandbox.provisioner import DockerSandboxHandle, SandboxProvisioner
 from app.sandbox.validator import SandboxValidator
+from app.tracing import configure_tracing, tracer
 
 configure_logging()
+configure_tracing()
 logger = logging.getLogger("agents_worker")
 
 CONSUMER_GROUP = "agents-workers"
@@ -156,20 +159,29 @@ async def _handle_event(event: dict, session_factory, graphify_client: GraphifyC
     if event_type not in ("incident_created", "pr_rejected", "build_triggered"):
         return
 
-    session = session_factory()
-    try:
-        if event_type == "incident_created":
-            await _handle_incident_created(payload, session, graphify_client)
-        elif event_type == "pr_rejected":
-            await _handle_pr_rejected(payload, session, graphify_client)
-        else:
-            await _handle_build_triggered(payload, session)
-        session.commit()
-    except Exception:
-        session.rollback()
-        logger.exception("Failed to process %s event: %s", event_type, payload)
-    finally:
-        session.close()
+    # Root span for this event: no trace context is propagated across the
+    # Redis stream, so each event the worker processes starts a fresh trace
+    # here rather than continuing the webhook request's HTTP trace.
+    with tracer.start_as_current_span(
+        "worker.handle_event",
+        attributes={"event.type": event_type, "incident.id": payload.get("incident_id", "")},
+    ) as span:
+        session = session_factory()
+        try:
+            if event_type == "incident_created":
+                await _handle_incident_created(payload, session, graphify_client)
+            elif event_type == "pr_rejected":
+                await _handle_pr_rejected(payload, session, graphify_client)
+            else:
+                await _handle_build_triggered(payload, session)
+            session.commit()
+        except Exception as exc:
+            session.rollback()
+            span.record_exception(exc, escaped=False)
+            span.set_status(trace.Status(trace.StatusCode.ERROR))
+            logger.exception("Failed to process %s event: %s", event_type, payload)
+        finally:
+            session.close()
 
 
 async def main() -> None:

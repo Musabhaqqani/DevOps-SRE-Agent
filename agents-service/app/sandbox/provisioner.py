@@ -6,6 +6,8 @@ import uuid
 import docker
 from docker.models.containers import Container
 
+from app.tracing import tracer
+
 WORKDIR = "/workspace"
 
 
@@ -24,13 +26,17 @@ class SandboxProvisioner:
         """Starts a sandbox container and, when `repo_url` is given, checks it
         out at `source_commit` — the incident's source commit — into
         `WORKDIR` (FR-004) before any fix attempt is applied."""
-        name = f"sandbox-{source_commit[:12]}-{uuid.uuid4().hex[:8]}"
-        container = self._client.containers.run(
-            image, name=name, detach=True, command="sleep infinity"
-        )
-        if repo_url:
-            self._checkout(container, repo_url, source_commit)
-        return container
+        with tracer.start_as_current_span(
+            "sandbox.provision",
+            attributes={"sandbox.image": image, "sandbox.source_commit": source_commit},
+        ):
+            name = f"sandbox-{source_commit[:12]}-{uuid.uuid4().hex[:8]}"
+            container = self._client.containers.run(
+                image, name=name, detach=True, command="sleep infinity"
+            )
+            if repo_url:
+                self._checkout(container, repo_url, source_commit)
+            return container
 
     def _checkout(self, container: Container, repo_url: str, source_commit: str) -> None:
         exit_code, output = container.exec_run(f"git clone {repo_url} {WORKDIR}")
@@ -41,8 +47,11 @@ class SandboxProvisioner:
             raise RuntimeError(f"Failed to checkout {source_commit} in sandbox: {output}")
 
     def tear_down(self, container_id: str) -> None:
-        container = self._client.containers.get(container_id)
-        container.remove(force=True)
+        with tracer.start_as_current_span(
+            "sandbox.tear_down", attributes={"sandbox.container_id": container_id}
+        ):
+            container = self._client.containers.get(container_id)
+            container.remove(force=True)
 
 
 class DockerSandboxHandle:

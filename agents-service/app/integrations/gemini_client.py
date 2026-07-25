@@ -6,6 +6,8 @@ from typing import Any
 
 import httpx
 
+from app.tracing import tracer
+
 logger = logging.getLogger("agents_service.gemini_client")
 
 # gemini-flash-latest (-> gemini-3.6-flash) is the newest/most capable flash
@@ -41,55 +43,90 @@ class GeminiClient:
         self._timeout = timeout
 
     def generate_text(self, prompt: str) -> str:
-        last_error: Exception | None = None
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            try:
-                response = httpx.post(
-                    f"{API_BASE}/{self._model}:generateContent",
-                    headers={"Content-Type": "application/json", "X-goog-api-key": self._api_key},
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        # Flash-tier "thinking" models can spend their entire
-                        # token budget on invisible internal reasoning and
-                        # return a response with no output text at all
-                        # (finishReason STOP, empty content.parts). A small
-                        # fixed budget caps that risk. NOTE: 0 is rejected
-                        # with 400 INVALID_ARGUMENT by gemini-3.6-flash (the
-                        # model `gemini-flash-latest` currently resolves to)
-                        # — unlike older 2.x models, this tier can't fully
-                        # disable thinking, only bound it.
-                        "generationConfig": {"thinkingConfig": {"thinkingBudget": 128}},
-                    },
-                    timeout=self._timeout,
-                )
-                response.raise_for_status()
-                return _extract_text(response.json())
-            except httpx.HTTPStatusError as exc:
-                last_error = exc
-                if attempt >= MAX_ATTEMPTS:
-                    break
-                if exc.response.status_code == 429:
-                    delay = _rate_limit_delay_seconds(exc.response)
-                    logger.warning(
-                        "Gemini rate-limited (attempt %s/%s) — waiting %.0fs before retrying",
-                        attempt,
-                        MAX_ATTEMPTS,
-                        delay,
+        # One parent span per logical Gen AI operation, not one per HTTP
+        # attempt — HTTPXClientInstrumentor (app/tracing.py) already gives
+        # each httpx.post() its own child span (method/URL/status/duration);
+        # this span's job is the layer that auto-instrumentation can't see:
+        # up to MAX_ATTEMPTS attempts plus real time.sleep() wall-clock spent
+        # waiting out 429s, as one operation with GenAI semconv attributes.
+        with tracer.start_as_current_span(
+            "gemini.generate_content",
+            attributes={
+                "gen_ai.system": "gemini",
+                "gen_ai.request.model": self._model,
+                "gen_ai.operation.name": "generate_content",
+            },
+        ) as span:
+            last_error: Exception | None = None
+            for attempt in range(1, MAX_ATTEMPTS + 1):
+                try:
+                    response = httpx.post(
+                        f"{API_BASE}/{self._model}:generateContent",
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-goog-api-key": self._api_key,
+                        },
+                        json={
+                            "contents": [{"parts": [{"text": prompt}]}],
+                            # Flash-tier "thinking" models can spend their entire
+                            # token budget on invisible internal reasoning and
+                            # return a response with no output text at all
+                            # (finishReason STOP, empty content.parts). A small
+                            # fixed budget caps that risk. NOTE: 0 is rejected
+                            # with 400 INVALID_ARGUMENT by gemini-3.6-flash (the
+                            # model `gemini-flash-latest` currently resolves to)
+                            # — unlike older 2.x models, this tier can't fully
+                            # disable thinking, only bound it.
+                            "generationConfig": {"thinkingConfig": {"thinkingBudget": 128}},
+                        },
+                        timeout=self._timeout,
                     )
-                    time.sleep(delay)
-                else:
+                    response.raise_for_status()
+                    payload = response.json()
+                    # Recorded before _extract_text() so usage is captured
+                    # even on the "empty content parts" failure path below.
+                    span.set_attributes(_usage_attributes(payload))
+                    span.set_attribute(
+                        "gen_ai.response.model", payload.get("modelVersion", self._model)
+                    )
+                    return _extract_text(payload)
+                except httpx.HTTPStatusError as exc:
+                    last_error = exc
+                    span.record_exception(exc, escaped=False)
+                    if attempt >= MAX_ATTEMPTS:
+                        break
+                    if exc.response.status_code == 429:
+                        delay = _rate_limit_delay_seconds(exc.response)
+                        span.add_event(
+                            "gen_ai.rate_limited",
+                            {"attempt_number": attempt, "retry_after_seconds": delay},
+                        )
+                        logger.warning(
+                            "Gemini rate-limited (attempt %s/%s) — waiting %.0fs before retrying",
+                            attempt,
+                            MAX_ATTEMPTS,
+                            delay,
+                        )
+                        time.sleep(delay)
+                    else:
+                        span.add_event("gen_ai.attempt_failed", {"attempt_number": attempt})
+                        logger.warning(
+                            "Gemini generate_text attempt %s/%s failed: %s",
+                            attempt,
+                            MAX_ATTEMPTS,
+                            exc,
+                        )
+                        time.sleep(RETRY_BACKOFF_SECONDS)
+                except (httpx.HTTPError, ValueError) as exc:
+                    last_error = exc
+                    span.record_exception(exc, escaped=False)
+                    span.add_event("gen_ai.attempt_failed", {"attempt_number": attempt})
                     logger.warning(
                         "Gemini generate_text attempt %s/%s failed: %s", attempt, MAX_ATTEMPTS, exc
                     )
-                    time.sleep(RETRY_BACKOFF_SECONDS)
-            except (httpx.HTTPError, ValueError) as exc:
-                last_error = exc
-                logger.warning(
-                    "Gemini generate_text attempt %s/%s failed: %s", attempt, MAX_ATTEMPTS, exc
-                )
-                if attempt < MAX_ATTEMPTS:
-                    time.sleep(RETRY_BACKOFF_SECONDS)
-        raise last_error
+                    if attempt < MAX_ATTEMPTS:
+                        time.sleep(RETRY_BACKOFF_SECONDS)
+            raise last_error
 
 
 def _rate_limit_delay_seconds(response: httpx.Response) -> float:
@@ -124,3 +161,21 @@ def _extract_text(payload: dict[str, Any]) -> str:
     if not parts:
         raise ValueError(f"Gemini response had no content parts: {payload}")
     return "".join(part.get("text", "") for part in parts)
+
+
+def _usage_attributes(payload: dict[str, Any]) -> dict[str, int]:
+    """Gemini's generateContent response carries token counts in a
+    top-level `usageMetadata` sibling of `candidates` — kept separate from
+    `_extract_text()` so a missing/malformed `usageMetadata` never breaks
+    text extraction, and vice versa."""
+    usage = payload.get("usageMetadata") or {}
+    attrs: dict[str, int] = {}
+    if "promptTokenCount" in usage:
+        attrs["gen_ai.usage.input_tokens"] = usage["promptTokenCount"]
+    if "candidatesTokenCount" in usage:
+        attrs["gen_ai.usage.output_tokens"] = usage["candidatesTokenCount"]
+    if "thoughtsTokenCount" in usage:
+        # Invisible-reasoning token accounting is Gemini-specific, not a
+        # standard gen_ai.* semconv field — vendor-namespaced instead.
+        attrs["gemini.usage.thoughts_tokens"] = usage["thoughtsTokenCount"]
+    return attrs

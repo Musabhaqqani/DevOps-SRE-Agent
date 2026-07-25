@@ -11,6 +11,7 @@ from app.models.sandbox import Sandbox
 from app.orchestration import incident_workflow
 from app.orchestration.review_cycle import ReviewCycle
 from app.sandbox.validator import SandboxHandle, SandboxValidator
+from app.tracing import tracer
 
 MAX_ATTEMPTS = 3
 
@@ -60,12 +61,16 @@ class IncidentCycle:
         self._repro_command = repro_command
 
     def run(self, incident: Incident) -> FixProposal | PullRequest:
-        incident_workflow.transition(incident, "analyzing")
-        analysis = self._fixer.analyze(incident)
-        incident.root_cause_summary = analysis.summary
-        incident.evidence = analysis.evidence
-        incident_workflow.transition(incident, "fix_proposed")
-        return self._run_attempt_loop(incident, analysis, previous_notes=None)
+        with tracer.start_as_current_span(
+            "incident_cycle.run",
+            attributes={"incident.id": str(incident.id), "incident.service": incident.service},
+        ):
+            incident_workflow.transition(incident, "analyzing")
+            analysis = self._fixer.analyze(incident)
+            incident.root_cause_summary = analysis.summary
+            incident.evidence = analysis.evidence
+            incident_workflow.transition(incident, "fix_proposed")
+            return self._run_attempt_loop(incident, analysis, previous_notes=None)
 
     def retry_after_rejection(
         self, incident: Incident, feedback_notes: str
@@ -76,52 +81,64 @@ class IncidentCycle:
         through sandbox validation again, exactly like a sandbox-validation
         failure would. Returns `None` if this rejection exhausted the cap
         (the incident is now `escalated`; there's nothing further to run)."""
-        if not self._register_failure(incident):
-            return None
-        incident_workflow.transition(incident, "fix_proposed")
-        analysis = RootCauseAnalysis(
-            summary=incident.root_cause_summary or "", evidence=incident.evidence or {}
-        )
-        return self._run_attempt_loop(incident, analysis, feedback_notes)
+        with tracer.start_as_current_span(
+            "incident_cycle.retry_after_rejection",
+            attributes={"incident.id": str(incident.id), "incident.service": incident.service},
+        ):
+            if not self._register_failure(incident):
+                return None
+            incident_workflow.transition(incident, "fix_proposed")
+            analysis = RootCauseAnalysis(
+                summary=incident.root_cause_summary or "", evidence=incident.evidence or {}
+            )
+            return self._run_attempt_loop(incident, analysis, feedback_notes)
 
     def _run_attempt_loop(
         self, incident: Incident, analysis: RootCauseAnalysis, previous_notes: str | None
     ) -> FixProposal | PullRequest:
         while True:
             attempt_number = incident.attempt_count + 1
-            sandbox, handle = self._sandbox_factory.provision(incident)
-            self._session.add(sandbox)
-            self._session.flush()
+            with tracer.start_as_current_span(
+                "incident_cycle.attempt",
+                attributes={
+                    "incident.id": str(incident.id),
+                    "incident_cycle.attempt_number": attempt_number,
+                },
+            ) as span:
+                sandbox, handle = self._sandbox_factory.provision(incident)
+                self._session.add(sandbox)
+                self._session.flush()
 
-            fix_proposal = self._fixer.propose_fix(
-                incident,
-                analysis,
-                sandbox_id=sandbox.id,
-                attempt_number=attempt_number,
-                previous_attempt_notes=previous_notes,
-                sandbox_handle=handle,
-            )
-            self._session.add(fix_proposal)
-            self._session.flush()
+                fix_proposal = self._fixer.propose_fix(
+                    incident,
+                    analysis,
+                    sandbox_id=sandbox.id,
+                    attempt_number=attempt_number,
+                    previous_attempt_notes=previous_notes,
+                    sandbox_handle=handle,
+                )
+                self._session.add(fix_proposal)
+                self._session.flush()
 
-            incident_workflow.transition(incident, "validating")
+                incident_workflow.transition(incident, "validating")
 
-            outcome = self._validator.validate(handle, fix_proposal.diff, self._repro_command)
-            fix_proposal.validation_result = outcome.validation_result
-            fix_proposal.validation_notes = outcome.validation_notes
-            self._sandbox_factory.tear_down(sandbox)
+                outcome = self._validator.validate(handle, fix_proposal.diff, self._repro_command)
+                fix_proposal.validation_result = outcome.validation_result
+                fix_proposal.validation_notes = outcome.validation_notes
+                span.set_attribute("incident_cycle.validation_result", outcome.validation_result)
+                self._sandbox_factory.tear_down(sandbox)
 
-            if outcome.validation_result != "passed":
-                if not self._register_failure(incident):
+                if outcome.validation_result != "passed":
+                    if not self._register_failure(incident):
+                        return fix_proposal
+                    previous_notes = outcome.validation_notes
+                    incident_workflow.transition(incident, "fix_proposed")
+                    continue
+
+                if self._review_cycle is None:
                     return fix_proposal
-                previous_notes = outcome.validation_notes
-                incident_workflow.transition(incident, "fix_proposed")
-                continue
 
-            if self._review_cycle is None:
-                return fix_proposal
-
-            return self._review_cycle.raise_pr(incident, fix_proposal)
+                return self._review_cycle.raise_pr(incident, fix_proposal)
 
     def _register_failure(self, incident: Incident) -> bool:
         """Increments the shared attempt counter (sandbox failures + reviewer

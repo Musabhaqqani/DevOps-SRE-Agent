@@ -8,6 +8,7 @@ from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
 from app.orchestration import incident_workflow
+from app.tracing import tracer
 
 DEFAULT_APPROVAL_RATIONALE = "Approved via the review UI."
 
@@ -41,22 +42,30 @@ class ReviewCycle:
         self._base_branch = base_branch
 
     def raise_pr(self, incident: Incident, fix_proposal: FixProposal) -> PullRequest:
-        pr_info = self._github_client.open_pull_request(
-            self._repo,
-            head=f"agents-service/incident-{incident.id}-attempt-{fix_proposal.attempt_number}",
-            base=self._base_branch,
-            title=f"[agents] Fix for {incident.service} (incident {incident.id})",
-            body=self._pr_body(incident, fix_proposal),
-        )
-        pull_request = PullRequest(
-            fix_proposal_id=fix_proposal.id,
-            github_pr_number=pr_info.number,
-            github_pr_url=pr_info.url,
-        )
-        self._session.add(pull_request)
-        self._session.flush()
-        incident_workflow.transition(incident, "pr_raised")
-        return pull_request
+        with tracer.start_as_current_span(
+            "review_cycle.raise_pr",
+            attributes={
+                "incident.id": str(incident.id),
+                "fix_proposal.attempt_number": fix_proposal.attempt_number,
+            },
+        ) as span:
+            pr_info = self._github_client.open_pull_request(
+                self._repo,
+                head=f"agents-service/incident-{incident.id}-attempt-{fix_proposal.attempt_number}",
+                base=self._base_branch,
+                title=f"[agents] Fix for {incident.service} (incident {incident.id})",
+                body=self._pr_body(incident, fix_proposal),
+            )
+            pull_request = PullRequest(
+                fix_proposal_id=fix_proposal.id,
+                github_pr_number=pr_info.number,
+                github_pr_url=pr_info.url,
+            )
+            self._session.add(pull_request)
+            self._session.flush()
+            incident_workflow.transition(incident, "pr_raised")
+            span.set_attribute("pull_request.github_pr_number", pull_request.github_pr_number)
+            return pull_request
 
     def approve(
         self, incident: Incident, pull_request: PullRequest, rationale: str | None = None

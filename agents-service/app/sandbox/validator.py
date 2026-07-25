@@ -2,6 +2,8 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.tracing import tracer
+
 _TEST_COUNT_RE = re.compile(r"(\d+)\s+(?:passed|passing)", re.IGNORECASE)
 
 VALIDATION_RESULTS = ("passed", "failed_repro", "failed_tests", "failed_coverage_reduction")
@@ -80,6 +82,24 @@ class SandboxValidator:
         diff: str,
         repro_command: str,
         baseline_test_count: int | None = None,
+    ) -> ValidationOutcome:
+        with tracer.start_as_current_span(
+            "sandbox.validate",
+            attributes={
+                "sandbox.repro_command": repro_command,
+                "sandbox.test_command": self._test_command,
+            },
+        ) as span:
+            outcome = self._validate(sandbox, diff, repro_command, baseline_test_count)
+            span.set_attribute("sandbox.validation_result", outcome.validation_result)
+            return outcome
+
+    def _validate(
+        self,
+        sandbox: SandboxHandle,
+        diff: str,
+        repro_command: str,
+        baseline_test_count: int | None,
     ) -> ValidationOutcome:
         applied, apply_output = apply_diff(sandbox, diff)
         if not applied:
