@@ -114,7 +114,7 @@ const IncidentsPage = ({ onNavigate, routeParam }) => {
           </div>
         </div>
 
-        <div className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-500/5 p-3.5">
+        <div data-tour="stress-test-panel" className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-500/5 p-3.5">
           <p className="text-xs font-semibold uppercase tracking-[0.15em] text-amber-200/80">
             Stress test
           </p>
@@ -197,44 +197,46 @@ const IncidentsPage = ({ onNavigate, routeParam }) => {
           )}
         </div>
 
-        {isLoading ? (
-          <div className="mt-6 space-y-3">
-            {Array.from({ length: 2 }).map((_, index) => (
-              <div key={index} className="h-16 animate-pulse rounded-2xl border border-white/10 bg-slate-950/70" />
-            ))}
-          </div>
-        ) : error ? (
-          <div className="mt-6 rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-200">{error}</div>
-        ) : sortedIncidents.length === 0 ? (
-          <div className="mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/10 bg-slate-950/70 px-6 py-14 text-center">
-            <AlertTriangleIcon className="h-7 w-7 text-slate-600" />
-            <p className="text-slate-400">No incidents yet. A qualifying alert will appear here the moment it's detected.</p>
-          </div>
-        ) : (
-          <ul className="mt-6 space-y-2">
-            {sortedIncidents.map((incident) => (
-              <li key={incident.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(incident.id)}
-                  className={`w-full rounded-2xl border px-4 py-3 text-left transition-colors ${
-                    selectedId === incident.id
-                      ? "border-cyan-400/40 bg-cyan-500/10"
-                      : "border-white/10 bg-slate-950/60 hover:border-white/20"
-                  }`}
-                >
-                  <p className="text-sm font-medium text-white">{incident.service}</p>
-                  <p className="mt-0.5 text-xs uppercase tracking-[0.15em] text-slate-500">
-                    {incident.status.replace(/_/g, " ")}
-                  </p>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div data-tour="incidents-list">
+          {isLoading ? (
+            <div className="mt-6 space-y-3">
+              {Array.from({ length: 2 }).map((_, index) => (
+                <div key={index} className="h-16 animate-pulse rounded-2xl border border-white/10 bg-slate-950/70" />
+              ))}
+            </div>
+          ) : error ? (
+            <div className="mt-6 rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-200">{error}</div>
+          ) : sortedIncidents.length === 0 ? (
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/10 bg-slate-950/70 px-6 py-14 text-center">
+              <AlertTriangleIcon className="h-7 w-7 text-slate-600" />
+              <p className="text-slate-400">No incidents yet. A qualifying alert will appear here the moment it's detected.</p>
+            </div>
+          ) : (
+            <ul className="mt-6 space-y-2">
+              {sortedIncidents.map((incident) => (
+                <li key={incident.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(incident.id)}
+                    className={`w-full rounded-2xl border px-4 py-3 text-left transition-colors ${
+                      selectedId === incident.id
+                        ? "border-cyan-400/40 bg-cyan-500/10"
+                        : "border-white/10 bg-slate-950/60 hover:border-white/20"
+                    }`}
+                  >
+                    <p className="text-sm font-medium text-white">{incident.service}</p>
+                    <p className="mt-0.5 text-xs uppercase tracking-[0.15em] text-slate-500">
+                      {incident.status.replace(/_/g, " ")}
+                    </p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </section>
 
-      <section className="flex-1 rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20">
+      <section data-tour="incident-detail" className="flex-1 rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20">
         <p className="text-sm uppercase tracking-[0.3em] text-slate-400">Incident detail</p>
         {!selectedId ? (
           <p className="mt-6 text-slate-400">Select an incident to see its live status.</p>

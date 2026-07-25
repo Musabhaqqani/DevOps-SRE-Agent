@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import Sidebar from "./Sidebar";
-import { UploadCloudIcon } from "../components/icons";
+import { UploadCloudIcon, HelpCircleIcon } from "../components/icons";
 
 const PAGE_META = {
   library: { title: "Media library", subtitle: "Browse and play ready assets" },
@@ -9,7 +9,7 @@ const PAGE_META = {
   "pull-requests": { title: "Pull Requests", subtitle: "Review and approve agent-proposed fixes" },
 };
 
-const AppShell = ({ route, onNavigate, children }) => {
+const AppShell = ({ route, onNavigate, onReplayTour, children }) => {
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const meta = PAGE_META[route] || PAGE_META.library;
 
@@ -58,8 +58,21 @@ const AppShell = ({ route, onNavigate, children }) => {
             <p className="truncate text-xs text-slate-500">{meta.subtitle}</p>
           </div>
 
+          {onReplayTour && (
+            <button
+              type="button"
+              onClick={onReplayTour}
+              aria-label="Replay walkthrough"
+              title="Replay walkthrough"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 text-slate-400 transition hover:border-white/20 hover:text-slate-200"
+            >
+              <HelpCircleIcon className="h-4.5 w-4.5" />
+            </button>
+          )}
+
           <button
             type="button"
+            data-tour="new-upload-button"
             onClick={() => navigate("uploads")}
             className="flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3.5 py-2 text-sm font-medium text-cyan-200 transition hover:bg-cyan-500/20"
           >

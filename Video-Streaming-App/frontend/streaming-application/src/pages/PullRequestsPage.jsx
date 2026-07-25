@@ -195,7 +195,7 @@ const PullRequestsPage = ({ onNavigate, routeParam }) => {
 
       <div className="overflow-hidden rounded-md border border-[#30363d] bg-[#0d1117] text-[#c9d1d9]">
         <div className="flex flex-col lg:flex-row">
-          <div className="border-b border-[#30363d] lg:w-80 lg:shrink-0 lg:border-b-0 lg:border-r">
+          <div data-tour="pr-list" className="border-b border-[#30363d] lg:w-80 lg:shrink-0 lg:border-b-0 lg:border-r">
             <div className="border-b border-[#30363d] bg-[#161b22] px-4 py-3">
               <span className="text-sm font-semibold text-[#c9d1d9]">video-streaming-app</span>
               <span className="ml-1.5 text-sm text-[#8b949e]">pull requests</span>
@@ -359,7 +359,7 @@ const PullRequestsPage = ({ onNavigate, routeParam }) => {
                   </aside>
                 </div>
 
-                <div className="border-t border-[#30363d] px-6 py-5">
+                <div data-tour="pr-actions" className="border-t border-[#30363d] px-6 py-5">
                   {selected.review_decision === "approved" ? (
                     <div className="flex flex-col gap-2 rounded-md border border-[#8957e533] bg-[#8957e51a] px-4 py-3 text-sm text-[#d2b8ff]">
                       <span className="flex items-center gap-2 font-semibold">

@@ -49,7 +49,10 @@ const LibraryPage = ({ onNavigateToUploads }) => {
         </div>
       </section>
 
-      <section className="rounded-[28px] border border-white/10 bg-slate-900/70 p-4 shadow-xl shadow-slate-950/20 sm:p-6">
+      <section
+        data-tour="library-preview"
+        className="rounded-[28px] border border-white/10 bg-slate-900/70 p-4 shadow-xl shadow-slate-950/20 sm:p-6"
+      >
         {selectedVideo ? (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -89,7 +92,10 @@ const LibraryPage = ({ onNavigateToUploads }) => {
         )}
       </section>
 
-      <section className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20">
+      <section
+        data-tour="library-grid"
+        className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20"
+      >
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-sm uppercase tracking-[0.3em] text-slate-400">Media library</p>

@@ -49,6 +49,7 @@ const Sidebar = ({ route, onNavigate }) => {
             <button
               key={item.key}
               type="button"
+              data-tour={`nav-${item.key}`}
               onClick={() => onNavigate(item.key)}
               className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
                 isActive ? "bg-white/[0.08] text-white" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
