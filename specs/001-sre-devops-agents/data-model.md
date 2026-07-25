@@ -15,7 +15,7 @@ Entities). One row per deduplicated incident (FR-022).
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
-| `status` | text | One of: `received`, `analyzing`, `fix_proposed`, `validating`, `pr_raised`, `reviewed`, `deploying`, `resolved`, `escalated` (FR-023) |
+| `status` | text | One of: `received`, `analyzing`, `fix_proposed`, `validating`, `pr_raised`, `reviewed`, `resolved`, `escalated` (FR-023) |
 | `service` | text | Affected Video-Streaming-App component, from the alert signal |
 | `root_cause_summary` | text, nullable | Populated once RCA completes (FR-008) |
 | `attempt_count` | integer, default 0 | Counts sandbox-validation failures + reviewer rejections; capped at 3 (FR-013) |
@@ -32,10 +32,7 @@ received → analyzing → fix_proposed → validating
   validating --(pass)--> pr_raised
 pr_raised → reviewed
   reviewed --(reject, attempt_count < 3)--> fix_proposed    [FR-016]
-  reviewed --(approve)--> deploying
-deploying --(fail, code-caused)--> analyzing               [FR-020, new cycle]
-deploying --(fail, config-caused)--> fix_proposed           [FR-021]
-deploying --(success)--> resolved
+  reviewed --(approve)--> resolved
 any state --(attempt_count reaches 3)--> escalated          [FR-013]
 ```
 
@@ -122,21 +119,6 @@ every lookup.
 | `outcome` | text | `approved`, `rejected`, `rolled_back` — recorded even for failed attempts so the KB doesn't repeat a known-wrong fix |
 | `created_at` | timestamptz, default now() | |
 
-## Deployment
-
-One pipeline run deploying an approved Fix Proposal to dev (spec.md Key
-Entities; FR-018–FR-021).
-
-| Field | Type | Notes |
-|---|---|---|
-| `id` | uuid, PK | |
-| `pull_request_id` | uuid, FK → Pull Request | |
-| `github_actions_run_id` | text | |
-| `status` | text | `running`, `succeeded`, `failed` |
-| `failure_classification` | text, nullable | `code_caused` or `config_caused`, set only when `status = failed` (FR-019) |
-| `started_at` | timestamptz, default now() | |
-| `completed_at` | timestamptz, nullable | |
-
 ## Validation Rules Summary
 
 - `Incident.attempt_count` MUST NOT exceed 3 (FR-013); the workflow
@@ -145,8 +127,6 @@ Entities; FR-018–FR-021).
   transition diagram above — no other transition is valid (FR-023 requires
   a complete, honest audit trail, so invalid/skipped transitions are a
   data-integrity bug, not a UI concern).
-  `Deployment.failure_classification` MUST be set when — and only when —
-  `Deployment.status = 'failed'` (FR-019).
 - `Pull Request.feedback_notes` MUST be present whenever
   `review_decision = 'rejected'` (FR-016).
 - Every `Alert Signal` MUST resolve to exactly one `Incident` (deduplication

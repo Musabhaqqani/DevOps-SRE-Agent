@@ -17,7 +17,6 @@ flowchart TD
     classDef kb fill:#78350f,stroke:#fbbf24,stroke-width:3px,color:#fef3c7;
     classDef validate fill:#7c2d12,stroke:#fb923c,stroke-width:2px,color:#ffedd5;
     classDef review fill:#14532d,stroke:#4ade80,stroke-width:2px,color:#dcfce7;
-    classDef deploy fill:#134e4a,stroke:#2dd4bf,stroke-width:2px,color:#ccfbf1;
 
     Client["Client<br/>Video-Streaming-App<br/>(CRUD + streaming)"]:::ingress
     Gateway["API Gateway"]:::ingress
@@ -39,11 +38,6 @@ flowchart TD
     PR["Raises PR on Git"]:::review
     Reviewer["Reviewer Agent"]:::review
 
-    subgraph WatchDog["WatchDog Agent"]
-        direction LR
-        GHA["GitHub Actions"]:::deploy
-    end
-
     Client -->|CRUD requests| Gateway
     Client -.->|monitored by| SigNoz
     Gateway --> Webhook
@@ -59,15 +53,11 @@ flowchart TD
     Sandbox --> PR
     PR --> Reviewer
     Reviewer -->|Update KB if Approved| KB
-    Reviewer -->|Triggers| WatchDog
 
     Sandbox -.->|Failure| Fixer
     Reviewer -.->|Feedback Notes| Fixer
-    WatchDog -.->|"Deployment failure caused<br/>by configurations etc"| Fixer
-    WatchDog ==>|"Deployment failure caused<br/>by revised code"| Queue
 
     style RCA fill:#2e1065,stroke:#a78bfa,stroke-width:2px
-    style WatchDog fill:#042f2e,stroke:#2dd4bf,stroke-width:2px
 
     click Webhook "./contracts/signoz-webhook.md" "SigNoz webhook contract"
     click Fixer "./spec.md" "RCA + Fixer — FR-008, FR-009"
@@ -75,16 +65,27 @@ flowchart TD
     click Sandbox "./data-model.md" "Sandbox — FR-004, FR-010–FR-012"
     click PR "./data-model.md" "Pull Request entity"
     click Reviewer "./data-model.md" "Reviewer Agent — FR-015–FR-017"
-    click WatchDog "./contracts/watchdog-callback.md" "WatchDog callback contract"
 ```
 
 > Color key: **blue** = ingress/intake, **indigo** = queue, **purple** =
 > RCA sub-agents, **cyan** = fixer/knowledge-retrieval, **amber** =
-> knowledge base, **orange** = sandbox validation, **green** = PR/review,
-> **teal** = deploy. Dashed/thick arrows are the feedback loops (below).
-> Node clicks require a Mermaid-aware viewer (GitHub, VS Code preview,
-> Mermaid Live Editor); plain markdown viewers still show the diagram, just
-> without the links.
+> knowledge base, **orange** = sandbox validation, **green** = PR/review.
+> Dashed arrows are the feedback loops (below). Node clicks require a
+> Mermaid-aware viewer (GitHub, VS Code preview, Mermaid Live Editor); plain
+> markdown viewers still show the diagram, just without the links.
+
+The flow ends at the Reviewer Agent: once a human approves and merges a fix's
+PR, the incident is resolved — there is no further automated deploy step.
+Deploying a merged fix to any environment is a separate, out-of-band
+decision, outside this system's scope.
+
+Separately, the Client also exposes a stress-testing entry point: a user can
+trigger real CPU/memory/latency/error load against the Video-Streaming-App's
+own APIs (an external load generator, not a synthetic fault-injection
+endpoint). If the induced load causes a genuine failure, it's reported
+through the exact same real-time path a production failure would use —
+straight into the Webhook above — so a stress test can drive the whole
+pipeline from a real, reproducible failure instead of fabricated data.
 
 ## Component reference
 
@@ -94,15 +95,14 @@ flowchart TD
 | API Gateway | Existing entry point for the Video-Streaming-App's own traffic; unchanged by this feature | plan.md Project Structure |
 | SigNoz | External observability platform; fires the webhook only for alert rules explicitly tagged code-related | FR-001 |
 | Webhook | `POST /webhooks/signoz` — creates the Incident/Alert Signal and provisions the sandbox | FR-001–FR-004, [contracts/signoz-webhook.md](./contracts/signoz-webhook.md) |
-| Message Queue / Event Bus | Redis Streams, decoupling intake from analysis; also the re-entry point for code-caused deploy failures | FR-003, FR-020, research.md §3 |
+| Message Queue / Event Bus | Redis Streams, decoupling intake from analysis | FR-003, research.md §3 |
 | RCA Agent (Log / Context / Dependency) | Gathers log evidence, code/service context, and dependency graph for the incident | FR-005–FR-007 |
 | SigNoz MCP | Log retrieval interface the RCA/Fixer step queries directly | FR-005 |
 | Knowledge Base — Graphify | Graph of the codebase (AST-level, via Graphify) plus historical incident/fix outcomes; read during RCA, written on review decisions | FR-008, FR-017, FR-026, research.md §1 |
 | RCA + Fixer | Orchestrator: synthesizes sub-agent findings + knowledge base into a root cause and a concrete fix | FR-008, FR-009 |
 | Sandbox Validation | Applies the fix in isolation, reproduces the original failure, runs the full test suite; failures loop back to the Fixer | FR-010–FR-012, research.md §4 |
 | Raises PR on Git | Opens the pull request with root cause summary + evidence once validation passes | FR-014 |
-| Reviewer Agent | Automated review gate; rejection sends feedback back to the Fixer, approval updates the knowledge base and triggers WatchDog | FR-015–FR-017 |
-| WatchDog Agent / GitHub Actions | Deploys the approved, merged fix to dev automatically and classifies any deployment failure | FR-018–FR-021, [contracts/watchdog-callback.md](./contracts/watchdog-callback.md) |
+| Reviewer Agent | Automated review gate; rejection sends feedback back to the Fixer, approval merges the PR and resolves the incident | FR-015–FR-017 |
 
 ## Feedback loops
 
@@ -115,13 +115,6 @@ flowchart TD
 - **Update KB if Approved** (Reviewer Agent → Knowledge Base): every
   resolved incident's root cause and fix is written back so future,
   similar incidents resolve faster (FR-017, SC-005).
-- **Deployment failure caused by configurations etc** (WatchDog → RCA +
-  Fixer): environment/config-caused deploy failures skip a full RCA
-  re-run and go straight back to the fixer (FR-021).
-- **Deployment failure caused by revised code** (WatchDog → Message
-  Queue, drawn as the thick loop-back arrow): code-caused deploy failures
-  re-open the original incident as a brand-new cycle through the whole
-  pipeline (FR-020).
 
 The full incident state machine these loops drive is in
 [data-model.md](./data-model.md#incident).

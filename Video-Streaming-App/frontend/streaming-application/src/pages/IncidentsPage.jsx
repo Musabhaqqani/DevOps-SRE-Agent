@@ -6,28 +6,47 @@ import { AlertTriangleIcon, ZapIcon } from "../components/icons";
 
 const DETAIL_POLL_MS = 3000;
 
+const STRESS_SCENARIOS = [
+  { value: "cpu", label: "CPU spike" },
+  { value: "memory", label: "Memory exhaustion" },
+  { value: "latency", label: "Latency injection" },
+  { value: "error", label: "Error injection" },
+];
+
 const IncidentsPage = ({ onNavigate, routeParam }) => {
   const { incidents, isLoading, error, activeCount, refresh } = useIncidents();
   const [selectedId, setSelectedId] = useState(routeParam || null);
   const [detail, setDetail] = useState(null);
   const [detailError, setDetailError] = useState("");
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [simulateError, setSimulateError] = useState("");
+  const [scenario, setScenario] = useState("cpu");
+  const [durationSeconds, setDurationSeconds] = useState(10);
+  const [concurrency, setConcurrency] = useState(20);
+  const [isStressTesting, setIsStressTesting] = useState(false);
+  const [stressError, setStressError] = useState("");
+  const [stressResult, setStressResult] = useState(null);
 
-  const simulateIncident = async () => {
-    setIsSimulating(true);
-    setSimulateError("");
+  const runStressTest = async () => {
+    setIsStressTesting(true);
+    setStressError("");
+    setStressResult(null);
     try {
-      const res = await fetch("/dev/simulate-incident", { method: "POST" });
+      const res = await fetch("/api/v1/dev/stress-test/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenario, durationSeconds, concurrency }),
+      });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Unable to simulate an incident right now.");
-      await refresh();
-      if (body.incident_id) setSelectedId(body.incident_id);
+      if (!res.ok) throw new Error(body.error || "Unable to run the stress test right now.");
+      setStressResult(body);
+      if (body.incidentReported) {
+        await refresh();
+        if (body.incidentId) setSelectedId(body.incidentId);
+      }
     } catch (err) {
-      console.error("Unable to simulate an incident", err);
-      setSimulateError(err.message);
+      console.error("Unable to run the stress test", err);
+      setStressError(err.message);
     } finally {
-      setIsSimulating(false);
+      setIsStressTesting(false);
     }
   };
 
@@ -88,16 +107,88 @@ const IncidentsPage = ({ onNavigate, routeParam }) => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={simulateIncident}
-          disabled={isSimulating}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-sm font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
-        >
-          <ZapIcon className="h-4 w-4" />
-          {isSimulating ? "Simulating..." : "Simulate an incident (test)"}
-        </button>
-        {simulateError && <p className="mt-2 text-xs text-rose-300">{simulateError}</p>}
+        <div className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-500/5 p-3.5">
+          <p className="text-xs font-semibold uppercase tracking-[0.15em] text-amber-200/80">
+            Stress test
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            Fires real load at the streaming app's own APIs. A breached threshold reports a
+            genuine incident, the same way a real production failure would.
+          </p>
+
+          <div className="mt-3 flex flex-col gap-2">
+            <select
+              value={scenario}
+              onChange={(event) => setScenario(event.target.value)}
+              disabled={isStressTesting}
+              className="rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-sm text-slate-200 disabled:opacity-50"
+            >
+              {STRESS_SCENARIOS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex gap-2">
+              <label className="flex flex-1 flex-col gap-1 text-[11px] text-slate-500">
+                Duration (s)
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={durationSeconds}
+                  onChange={(event) => setDurationSeconds(Number(event.target.value))}
+                  disabled={isStressTesting}
+                  className="rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-sm text-slate-200 disabled:opacity-50"
+                />
+              </label>
+              <label className="flex flex-1 flex-col gap-1 text-[11px] text-slate-500">
+                Concurrency
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={concurrency}
+                  onChange={(event) => setConcurrency(Number(event.target.value))}
+                  disabled={isStressTesting}
+                  className="rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-sm text-slate-200 disabled:opacity-50"
+                />
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onClick={runStressTest}
+              disabled={isStressTesting}
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-sm font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+            >
+              <ZapIcon className="h-4 w-4" />
+              {isStressTesting ? "Running..." : "Run stress test"}
+            </button>
+          </div>
+
+          {stressError && <p className="mt-2 text-xs text-rose-300">{stressError}</p>}
+
+          {stressResult && (
+            <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-xs text-slate-300">
+              <p>
+                {stressResult.requests} requests · {stressResult.errors} errors (
+                {(stressResult.errorRate * 100).toFixed(1)}%)
+              </p>
+              <p className="mt-0.5">
+                avg {stressResult.avgLatencyMs}ms · p95 {stressResult.p95LatencyMs}ms
+              </p>
+              {stressResult.incidentReported ? (
+                <p className="mt-1.5 font-medium text-amber-200">
+                  Threshold breached — a real incident was reported.
+                </p>
+              ) : (
+                <p className="mt-1.5 text-slate-500">No threshold breach — nothing reported.</p>
+              )}
+            </div>
+          )}
+        </div>
 
         {isLoading ? (
           <div className="mt-6 space-y-3">
@@ -180,31 +271,6 @@ const IncidentsPage = ({ onNavigate, routeParam }) => {
                     {detail.pull_request.review_rationale ? ` — ${detail.pull_request.review_rationale}` : ""}
                   </p>
                 )}
-              </div>
-            )}
-
-            {detail.deployment && (
-              <div className="mt-4 rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-                <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Deployment</p>
-                <p className="mt-1 text-sm">
-                  <span
-                    className={
-                      detail.deployment.status === "succeeded"
-                        ? "text-emerald-300"
-                        : detail.deployment.status === "failed"
-                        ? "text-rose-300"
-                        : "text-cyan-200"
-                    }
-                  >
-                    {detail.deployment.status}
-                  </span>
-                  {detail.deployment.failure_classification && (
-                    <span className="text-slate-400">
-                      {" "}
-                      — {detail.deployment.failure_classification.replace(/_/g, " ")}
-                    </span>
-                  )}
-                </p>
               </div>
             )}
           </div>

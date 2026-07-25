@@ -4,7 +4,6 @@ import LibraryPage from "./pages/LibraryPage";
 import UploadsPage from "./pages/UploadsPage";
 import IncidentsPage from "./pages/IncidentsPage";
 import PullRequestsPage from "./pages/PullRequestsPage";
-import PipelinePage from "./pages/PipelinePage";
 import { UploadsProvider } from "./context/UploadsContext";
 import { IncidentsProvider } from "./context/IncidentsContext";
 import { useHashRoute } from "./lib/useHashRoute";
@@ -13,7 +12,6 @@ const PAGES = {
   uploads: UploadsPage,
   incidents: IncidentsPage,
   "pull-requests": PullRequestsPage,
-  pipeline: PipelinePage,
 };
 
 function App() {

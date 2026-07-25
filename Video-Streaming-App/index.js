@@ -6,6 +6,7 @@ import cors from 'cors'
 import path from 'path'
 import { fileURLToPath } from 'url';
 import authorizeRoute from './routes/authorizeRoute.js';
+import stressTestRoute from './routes/stressTestRoute.js';
 import { recoverOrphanedJobs } from './recoverOrphanedJobs.js';
 import { neon } from '@neondatabase/serverless';
 import { logger } from './logger.js';
@@ -24,6 +25,7 @@ app.use(express.urlencoded({extended: true}))
 // Have to write a middleware for access-control-allow-origin, jwt assertion, content-type, origin and accept
 
 app.use('/api/v1', authorizeRoute);
+app.use('/api/v1', stressTestRoute);
 
 // Catches errors thrown/rejected inside route handlers (e.g. uploadRoute.js's
 // handleUpload reading req.file.path when no file was attached) that would

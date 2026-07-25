@@ -5,9 +5,8 @@ import { UploadCloudIcon } from "../components/icons";
 const PAGE_META = {
   library: { title: "Media library", subtitle: "Browse and play ready assets" },
   uploads: { title: "Uploads", subtitle: "Live status for every pipeline job" },
-  incidents: { title: "Incidents", subtitle: "Autonomous RCA, fix and deploy pipeline" },
+  incidents: { title: "Incidents", subtitle: "Autonomous RCA and fix pipeline" },
   "pull-requests": { title: "Pull Requests", subtitle: "Review and approve agent-proposed fixes" },
-  pipeline: { title: "Pipeline", subtitle: "Live build & deploy status" },
 };
 
 const AppShell = ({ route, onNavigate, children }) => {

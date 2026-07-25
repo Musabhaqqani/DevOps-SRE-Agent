@@ -2,15 +2,15 @@ import crypto from "node:crypto";
 
 const SERVICE_NAME = "video-streaming-app-backend";
 
-// Real-time counterpart to agents-service's manual "Simulate an incident"
-// test trigger (POST /dev/simulate-incident): when a real request crashes,
-// this reports it to the SRE agent pipeline as a genuine SigNoz-style alert
-// (contracts/signoz-webhook.md), signed with the same shared secret
-// app/api/webhook.py verifies — so RCA investigates a real, live failure,
-// not only ever a manually-simulated one. Also pushes the same message/
-// trace to fake-signoz's log store first, so the Log Agent's evidence
-// gathering (which queries fake-signoz separately from the alert itself)
-// sees the real failure too, not stale seeded data.
+// Shared real-time incident reporter: called when a real request crashes,
+// and by the stress-testing platform (lib/stressTest.js) when a run's real
+// metrics breach its scenario's threshold. Reports to the SRE agent
+// pipeline as a genuine SigNoz-style alert (contracts/signoz-webhook.md),
+// signed with the same shared secret app/api/webhook.py verifies — so RCA
+// investigates a real, reproducible failure, never a fabricated one. Also
+// pushes the same message/trace to fake-signoz's log store first, so the
+// Log Agent's evidence gathering (which queries fake-signoz separately from
+// the alert itself) sees the real failure too, not stale seeded data.
 export function signSignozPayload(bodyString, secret) {
   return crypto.createHmac("sha256", secret).update(bodyString).digest("hex");
 }
@@ -43,7 +43,7 @@ async function fireWebhookAlert(error, alertRuleId) {
     console.warn(
       "AGENTS_API_URL/SIGNOZ_WEBHOOK_SECRET not set — skipping real-time incident report"
     );
-    return;
+    return null;
   }
 
   const payload = {
@@ -69,13 +69,21 @@ async function fireWebhookAlert(error, alertRuleId) {
         res.status,
         await res.text().catch(() => "")
       );
+      return null;
     }
+    // ingest_signoz_alert (app/api/webhook.py) returns {"incident_id",
+    // "deduplicated"} (or {"ignored": true} for a non-code-related alert) —
+    // bubble it back up so callers (e.g. the stress-test route) can jump
+    // straight to the incident this report created, same as the response
+    // shape POST /webhooks/signoz always returns on success.
+    return await res.json();
   } catch (fetchError) {
     console.warn("Unable to reach agents-api to report incident", fetchError.message);
+    return null;
   }
 }
 
 export async function reportIncident(error, { alertRuleId = "live-upload-error" } = {}) {
   await pushLogEvidence(error);
-  await fireWebhookAlert(error, alertRuleId);
+  return fireWebhookAlert(error, alertRuleId);
 }

@@ -1,5 +1,5 @@
 // Canonical incident lifecycle stages, mirroring the backend's `Incident.status`
-// values (data-model.md). The RCA/Fixer/Reviewer/WatchDog agents report real
+// values (data-model.md). The RCA/Fixer/Reviewer agents report real
 // checkpoints as the incident moves through this list — nothing here is
 // fabricated client-side, matching the honest-status pattern in lib/pipeline.js.
 export const INCIDENT_PIPELINE_STAGES = [
@@ -39,19 +39,13 @@ export const INCIDENT_PIPELINE_STAGES = [
     label: "Reviewed",
     shortLabel: "Reviewed",
     description:
-      "A human approved and merged the fix (or requested changes) on the Pull Requests tab — deploying is a separate decision, made next.",
-  },
-  {
-    key: "deploying",
-    label: "Deploying to dev",
-    shortLabel: "Deploying",
-    description: "A human triggered a build; the merged fix is being deployed to the dev environment.",
+      "A human approved and merged the fix (or requested changes) on the Pull Requests tab — merging resolves the incident.",
   },
   {
     key: "resolved",
     label: "Resolved",
     shortLabel: "Resolved",
-    description: "The deployment succeeded and the incident is closed.",
+    description: "The fix was merged and the incident is closed.",
   },
 ];
 

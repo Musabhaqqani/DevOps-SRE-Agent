@@ -12,7 +12,7 @@ from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
 from app.orchestration.event_bus import EventBus
-from app.orchestration.repo_factory import build_review_and_watchdog
+from app.orchestration.repo_factory import build_review_cycle
 
 logger = logging.getLogger("agents_service.pull_requests")
 router = APIRouter()
@@ -77,11 +77,9 @@ async def approve_pull_request(
     pull_request_id: uuid.UUID, request: Request, db: Session = Depends(get_db)
 ) -> dict:
     """A human clicking "Merge pull request" in the review UI. Synchronously
-    merges the (mocked) PR and writes the Knowledge Base entry — fast, no
-    sleeps. Deliberately does NOT create a Deployment or kick off a build:
-    merging and deploying are two separate human decisions now, so the
-    incident is left at `reviewed` until a human separately calls
-    `/trigger-build` (below)."""
+    merges the (mocked) PR, writes the Knowledge Base entry, and resolves
+    the incident — fast, no sleeps. Merging is the last step in the flow
+    now; nothing further happens automatically after it."""
     pull_request = db.get(PullRequest, pull_request_id)
     if pull_request is None:
         raise HTTPException(status_code=404, detail="pull request not found")
@@ -96,7 +94,7 @@ async def approve_pull_request(
     body = await request.json() if await request.body() else {}
     rationale = (body or {}).get("rationale")
 
-    review_cycle, _watchdog = build_review_and_watchdog(db)
+    review_cycle = build_review_cycle(db)
     if review_cycle is None:
         return JSONResponse(status_code=503, content={"error": "PR/review step is not configured"})
 
@@ -105,52 +103,6 @@ async def approve_pull_request(
     logger.info("PR %s approved for incident %s", pull_request.id, incident.id)
 
     return {"status": "approved", "incident_status": incident.status}
-
-
-@router.post("/pull-requests/{pull_request_id}/trigger-build")
-async def trigger_build(
-    pull_request_id: uuid.UUID, request: Request, db: Session = Depends(get_db)
-) -> dict:
-    """A human clicking "Trigger build" once a PR is merged (`reviewed`) —
-    the second, separate decision after approving: creates the Deployment
-    record and hands off to the worker (via the `build_triggered` event) to
-    run the mock DevOps pipeline, which does take real time to progress
-    through its stages."""
-    pull_request = db.get(PullRequest, pull_request_id)
-    if pull_request is None:
-        raise HTTPException(status_code=404, detail="pull request not found")
-
-    fix_proposal, incident = _pr_context(db, pull_request)
-    if incident.status != "reviewed" or pull_request.review_decision != "approved":
-        return JSONResponse(
-            status_code=400,
-            content={"error": f"incident is at '{incident.status}', not ready to build"},
-        )
-
-    review_cycle, watchdog = build_review_and_watchdog(db)
-    if review_cycle is None or watchdog is None:
-        return JSONResponse(status_code=503, content={"error": "PR/review step is not configured"})
-
-    review_cycle.start_build(incident)
-    deployment = watchdog.deploy(incident, pull_request)
-    db.commit()
-
-    event_bus = EventBus(request.app.state.redis)
-    await event_bus.publish(
-        "build_triggered", {"incident_id": str(incident.id), "deployment_id": str(deployment.id)}
-    )
-    logger.info(
-        "Build triggered for incident %s (PR %s, deployment %s)",
-        incident.id,
-        pull_request.id,
-        deployment.id,
-    )
-
-    return {
-        "status": "build_triggered",
-        "incident_status": incident.status,
-        "deployment_id": str(deployment.id),
-    }
 
 
 @router.post("/pull-requests/{pull_request_id}/reject")
@@ -177,7 +129,7 @@ async def reject_pull_request(
             content={"error": f"incident is at '{incident.status}', not awaiting review"},
         )
 
-    review_cycle, _watchdog = build_review_and_watchdog(db)
+    review_cycle = build_review_cycle(db)
     if review_cycle is None:
         return JSONResponse(status_code=503, content={"error": "PR/review step is not configured"})
 

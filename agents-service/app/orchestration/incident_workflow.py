@@ -14,8 +14,7 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "fix_proposed": frozenset({"validating"}),
     "validating": frozenset({"fix_proposed", "pr_raised", "escalated"}),
     "pr_raised": frozenset({"reviewed"}),
-    "reviewed": frozenset({"fix_proposed", "deploying", "escalated"}),
-    "deploying": frozenset({"analyzing", "fix_proposed", "resolved"}),
+    "reviewed": frozenset({"fix_proposed", "resolved", "escalated"}),
     "resolved": frozenset(),
     "escalated": frozenset(),
 }

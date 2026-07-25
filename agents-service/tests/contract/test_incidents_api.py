@@ -40,7 +40,6 @@ def test_get_incident_detail_includes_state_history(client, db_session):
     assert [entry["status"] for entry in body["state_history"]] == ["received", "analyzing"]
     assert body["fix_proposals"] == []
     assert body["pull_request"] is None
-    assert body["deployment"] is None
 
 
 def test_get_incident_detail_surfaces_evidence_and_attempt_diffs(client, db_session):

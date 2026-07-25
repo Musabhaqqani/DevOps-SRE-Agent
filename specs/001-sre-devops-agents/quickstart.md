@@ -90,32 +90,30 @@ Once a Fix Proposal passes validation:
   and the incident detail's `state_history` shows `reviewed →
   fix_proposed`.
 
-## 5. Confirm autonomous deploy + failure routing (User Story 3)
+## 5. Confirm the stress-testing platform (User Story 3)
 
-Merge the approved PR (or simulate via the callback contract directly):
+Approving a PR (step 4) now resolves the incident directly — there is no
+further deploy step to confirm. Instead, trigger each real stress-test
+scenario against the running node-backend:
 
 ```bash
-curl -X POST http://localhost:9000/callbacks/deployment-result \
-  -H "Authorization: Bearer <deploy pipeline token>" \
+curl -X POST http://localhost:8000/api/v1/dev/stress-test/run \
   -H "Content-Type: application/json" \
-  -d '{
-    "deployment_id": "<from incident detail>",
-    "github_actions_run_id": "12345",
-    "status": "succeeded"
-  }'
+  -d '{"scenario": "cpu", "durationSeconds": 10, "concurrency": 20}'
 ```
 
-**Expected outcome** (spec.md Acceptance Scenario 3.1): incident status
-reaches `resolved` with no manual pipeline trigger having been run.
+**Expected outcome** (spec.md Acceptance Scenario 3.1, 3.4): `200 OK` with a
+summary of what actually happened — real `requests`, `errors`, `errorRate`,
+`avgLatencyMs`, `p95LatencyMs`. Repeat with `"scenario"` set to `memory`,
+`latency`, and `error`.
 
-Then simulate a code-caused failure and a config-caused failure using the
-same endpoint with `"status": "failed"` and different `failed_step`
-values (contracts/watchdog-callback.md), and confirm:
-
-- Code-caused → incident's `state_history` shows `deploying → analyzing`
-  (SC-004: within 5 minutes).
-- Config-caused → incident's `state_history` shows `deploying →
-  fix_proposed`, skipping a full RCA re-run.
+If a run's real metrics breach its scenario's threshold (Acceptance
+Scenario 3.2), the summary includes `incidentReported: true` and an
+`incidentId`, and the Incidents page shows a new incident — created through
+the exact same real-time path (`lib/reportIncident.js` → signed webhook) a
+genuine production failure uses, within SC-004's 1-minute window. A run that
+doesn't breach its threshold (Acceptance Scenario 3.3) returns
+`incidentReported: false` and creates no incident.
 
 ## 6. Confirm the escalation path
 

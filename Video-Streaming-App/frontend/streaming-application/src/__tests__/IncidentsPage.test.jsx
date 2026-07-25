@@ -25,64 +25,100 @@ const renderPage = (props = {}) =>
     </IncidentsProvider>
   );
 
-describe("IncidentsPage — Simulate an incident (test trigger)", () => {
+describe("IncidentsPage — Stress test panel", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("shows the simulate-incident button so a demo can run the flow without curl", async () => {
+  it("shows the stress test panel so a demo can induce real load without curl", async () => {
     mockFetchSequence([["/incidents", () => jsonResponse([])]]);
 
     renderPage();
 
-    expect(await screen.findByText("Simulate an incident (test)")).toBeInTheDocument();
+    expect(await screen.findByText("Run stress test")).toBeInTheDocument();
   });
 
-  it("calling it hits the real dev-trigger endpoint and refreshes the incident list", async () => {
-    let simulated = false;
+  it("running it hits the real stress-test endpoint and shows the run summary", async () => {
+    mockFetchSequence([
+      ["/incidents", () => jsonResponse([])],
+      [
+        (url, options) => url === "/api/v1/dev/stress-test/run" && options.method === "POST",
+        () =>
+          jsonResponse({
+            requests: 120,
+            errors: 10,
+            errorRate: 0.083,
+            avgLatencyMs: 45,
+            p95LatencyMs: 90,
+            incidentReported: false,
+            incidentId: null,
+          }),
+      ],
+    ]);
+
+    renderPage();
+    const button = await screen.findByText("Run stress test");
+
+    fireEvent.click(button);
+
+    expect(await screen.findByText(/120 requests/)).toBeInTheDocument();
+    expect(screen.getByText(/No threshold breach/)).toBeInTheDocument();
+  });
+
+  it("when a threshold is breached, refreshes the incident list and jumps to the reported incident", async () => {
+    let reported = false;
     mockFetchSequence([
       [
         "/incidents",
         () =>
           jsonResponse(
-            simulated
+            reported
               ? [{ id: "incident-1", status: "received", service: "video-streaming-app-backend" }]
               : []
           ),
       ],
       [
-        (url, options) => url === "/dev/simulate-incident" && options.method === "POST",
+        (url, options) => url === "/api/v1/dev/stress-test/run" && options.method === "POST",
         () => {
-          simulated = true;
-          return jsonResponse({ incident_id: "incident-1", deduplicated: false });
+          reported = true;
+          return jsonResponse({
+            requests: 200,
+            errors: 150,
+            errorRate: 0.75,
+            avgLatencyMs: 30,
+            p95LatencyMs: 60,
+            incidentReported: true,
+            incidentId: "incident-1",
+          });
         },
       ],
       ["/incidents/incident-1", () => jsonResponse({ id: "incident-1", status: "received" })],
     ]);
 
     renderPage();
-    const button = await screen.findByText("Simulate an incident (test)");
+    const button = await screen.findByText("Run stress test");
 
     fireEvent.click(button);
 
+    expect(await screen.findByText(/a real incident was reported/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("video-streaming-app-backend")).toBeInTheDocument());
   });
 
-  it("shows a real error instead of pretending the simulation succeeded", async () => {
+  it("shows a real error instead of pretending the run succeeded", async () => {
     mockFetchSequence([
       ["/incidents", () => jsonResponse([])],
       [
-        (url, options) => url === "/dev/simulate-incident" && options.method === "POST",
-        () => jsonResponse({ error: "fake-signoz has no log evidence" }, false),
+        (url, options) => url === "/api/v1/dev/stress-test/run" && options.method === "POST",
+        () => jsonResponse({ error: "scenario must be one of: cpu, memory, latency, error" }, false),
       ],
     ]);
 
     renderPage();
-    const button = await screen.findByText("Simulate an incident (test)");
+    const button = await screen.findByText("Run stress test");
 
     fireEvent.click(button);
 
-    expect(await screen.findByText("fake-signoz has no log evidence")).toBeInTheDocument();
+    expect(await screen.findByText(/scenario must be one of/)).toBeInTheDocument();
   });
 });
 
@@ -105,7 +141,6 @@ describe("IncidentsPage — pull request link", () => {
       review_decision: null,
       review_rationale: null,
     },
-    deployment: null,
   };
 
   it("navigates to the internal Pull Requests page instead of a dead local-fake-github:// link", async () => {

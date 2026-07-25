@@ -88,42 +88,52 @@ that a retried fix attempt can consume.
 
 ---
 
-### User Story 3 - Automated deployment to dev with failure-aware routing (Priority: P3)
+### User Story 3 - Stress-testing platform for realistic incident triggers (Priority: P3)
 
-Once a PR is approved and merged, a DevOps ("WatchDog") agent runs the
-deployment pipeline to push the change to the dev environment automatically
-— no manual pipeline trigger required. If the deployment fails, the system
-tells apart a failure caused by the merged code from one caused by
-environment/configuration, and routes each case appropriately instead of
-treating every deployment failure the same way.
+Instead of a canned "simulate an incident" button that replays fabricated
+log lines, a user can trigger real stress-test scenarios — CPU spike, memory
+exhaustion, latency injection, and error injection — against the
+Video-Streaming-App's own already-mounted APIs. Each scenario is an
+external load generator (real concurrent HTTP requests against real routes,
+not a synthetic fault-injection endpoint), independently triggerable with a
+configurable duration and concurrency. If the real load it induces breaches
+the scenario's threshold, the failure is reported through the exact same
+real-time path a genuine production failure would use, so it drives the
+whole RCA pipeline from real, reproducible evidence.
 
-**Why this priority**: This closes the loop from "approved fix" to "fix is
-actually running where it can be observed again," and its failure-routing
-behavior prevents the system from silently leaving a broken deployment live
-or from mistaking an infrastructure problem for a code defect. It depends
-on User Story 2 producing an approved, merged change.
+**Why this priority**: A production-style demo of this system is more
+convincing, and more useful for exercising the pipeline, when incidents
+originate from genuine resource pressure and real error responses rather
+than replayed fixtures. It depends on User Stories 1 and 2 to actually do
+something useful with the incident a stress test produces.
 
-**Independent Test**: Merge an approved PR (real or simulated) and verify
-the pipeline runs without manual triggering and the change reaches the dev
-environment. Separately, simulate a deployment failure caused by the merged
-code and verify the incident is reopened for a new RCA cycle; simulate a
-deployment failure caused by configuration and verify it is routed back to
-the fixer directly instead of reopening RCA from scratch.
+**Independent Test**: Trigger each of the four stress-test scenarios
+against a running Video-Streaming-App instance and verify: real request
+volume actually reaches the target routes, the run's reported metrics
+(requests, error rate, latency) reflect what really happened, and a
+threshold breach produces a real incident — visible in the Incidents list —
+via the same webhook path a real SigNoz alert uses. A run that does not
+breach its threshold MUST NOT produce an incident.
 
 **Acceptance Scenarios**:
 
-1. **Given** a PR raised by the system is approved and merged, **When** the
-   merge completes, **Then** the DevOps agent triggers the deployment
-   pipeline to the dev environment without any manual pipeline operation.
-2. **Given** a deployment to dev fails, **When** the DevOps agent evaluates
-   the failure, **Then** it classifies the failure as either code-caused or
-   configuration-caused.
-3. **Given** a deployment failure is classified as code-caused, **When**
-   the classification completes, **Then** the original incident is reopened
-   and re-enters root cause analysis as a new cycle.
-4. **Given** a deployment failure is classified as configuration-caused,
-   **When** the classification completes, **Then** the failure is routed
-   directly back to the fixer without re-running the full RCA investigation.
+1. **Given** a user selects a stress-test scenario and a duration/
+   concurrency, **When** they start the run, **Then** the system fires real
+   concurrent requests at the corresponding Video-Streaming-App routes for
+   the requested duration, capped at a maximum duration regardless of what
+   was requested.
+2. **Given** a stress-test run completes, **When** its real aggregate error
+   rate or latency breaches the scenario's threshold, **Then** the system
+   reports a real incident through the same real-time path a genuine
+   production failure uses, and that incident enters root cause analysis
+   like any other.
+3. **Given** a stress-test run completes without breaching its threshold,
+   **When** the run summary is returned, **Then** no incident is created —
+   the summary reports only what actually happened.
+4. **Given** a stress-test run's summary is returned to the user, **When**
+   they view it, **Then** it shows the real request count, error count,
+   error rate, and latency observed during the run, never a fabricated
+   figure.
 
 ---
 
@@ -155,11 +165,13 @@ the fixer directly instead of reopening RCA from scratch.
 - What happens if the retry cap (3 attempts) is reached without a passing,
   approved fix? The incident MUST be escalated to a human on-call channel
   with full evidence attached, and automated retries MUST stop.
-- What happens if the CI/CD pipeline or the dev environment itself is
-  unavailable when a deployment is attempted? The DevOps agent MUST retry
-  according to the pipeline's own failure handling and escalate if the
-  environment remains unavailable rather than reporting a false code-caused
-  failure.
+- What happens if a stress-test run's target service is unreachable
+  entirely (e.g., node-backend is down)? Every request MUST count as an
+  error toward that run's error rate rather than being silently excluded,
+  so an unreachable target still surfaces as the real failure it is.
+- What happens if a stress-test run completes without breaching its
+  threshold? No incident MUST be created — only a genuine breach, evaluated
+  against the run's real observed metrics, is reported.
 
 ## Requirements *(mandatory)*
 
@@ -220,25 +232,27 @@ the fixer directly instead of reopening RCA from scratch.
 - **FR-017**: On approval, System MUST update the knowledge base with the
   confirmed root cause, fix, and outcome so future incidents can retrieve
   and reuse this history.
-- **FR-018**: System MUST deploy an approved, merged fix to the dev
-  environment automatically once merged, without requiring a human to
-  manually operate the deployment pipeline.
-- **FR-019**: System MUST monitor each deployment it triggers for failure
-  and MUST classify any failure as either code-caused or
-  configuration/environment-caused.
-- **FR-020**: When a deployment fails for a code-caused reason, System MUST
-  reopen the originating incident and re-enter it into root cause analysis
-  as a new cycle rather than leaving the failed deployment live and
-  unaddressed.
-- **FR-021**: When a deployment fails for a configuration/environment
-  reason, System MUST route that failure directly back to the fixer rather
-  than re-running the full root cause analysis investigation from scratch.
+- **FR-018**: System MUST let a user trigger any of four stress-test
+  scenarios (CPU spike, memory exhaustion, latency injection, error
+  injection) against the Video-Streaming-App's own already-mounted API
+  routes, each independently configurable by duration and concurrency and
+  capped at a maximum duration regardless of what was requested.
+- **FR-019**: System MUST evaluate a completed stress-test run's real
+  aggregate metrics (error rate and/or latency, per scenario) against that
+  scenario's threshold, using only what actually happened during the run —
+  never a fabricated or estimated figure.
+- **FR-020**: When a stress-test run's threshold is breached, System MUST
+  report a real incident through the exact same real-time intake path
+  (signed webhook) a genuine production failure uses, so it enters root
+  cause analysis identically to any other incident.
+- **FR-021**: When a stress-test run completes without breaching its
+  threshold, System MUST NOT create an incident.
 - **FR-022**: System MUST treat multiple SigNoz alerts that share the same
   underlying root cause within a short time window as a single incident
   rather than launching duplicate concurrent investigations.
 - **FR-023**: System MUST record every state transition of an incident
   (received, analyzing, fix-proposed, validating, PR-raised, reviewed,
-  deploying, resolved, escalated) to provide a complete audit trail.
+  resolved, escalated) to provide a complete audit trail.
 - **FR-024**: System MUST NOT allow any agent in this pipeline to push code
   changes directly to a protected branch; every code change MUST reach the
   repository only through the pull request path defined in FR-014–FR-017.
@@ -275,9 +289,6 @@ the fixer directly instead of reopening RCA from scratch.
   dependency edge) or a historical-incident node (root cause, fix,
   outcome) — used for retrieval during root cause analysis and written to
   on incident resolution.
-- **Deployment**: One pipeline run that pushes an approved, merged Fix
-  Proposal to the dev environment, carrying its health status and, on
-  failure, its code-caused vs. configuration-caused classification.
 
 ## Success Criteria *(mandatory)*
 
@@ -289,13 +300,14 @@ the fixer directly instead of reopening RCA from scratch.
 - **SC-002**: At least 90% of automatically raised fix pull requests pass
   sandbox validation without a human intervening in the investigation or
   fix-generation steps.
-- **SC-003**: 100% of code changes that reach the dev environment through
-  this system have passed through the Reviewer Agent's approval gate —
-  zero changes are deployed without a recorded review decision.
-- **SC-004**: Deployment failures caused by the revised code are
-  automatically detected and the originating incident is back into an
-  active remediation cycle within 5 minutes of the failed deployment, with
-  no manual step required to restart the cycle.
+- **SC-003**: 100% of code changes merged through this system have passed
+  through the Reviewer Agent's approval gate — zero changes are merged
+  without a recorded review decision.
+- **SC-004**: For at least 90% of stress-test runs whose real metrics
+  breach their scenario's threshold, a real incident is created and enters
+  root cause analysis within 1 minute of the run completing, with no
+  fabricated data in its evidence; runs that don't breach their threshold
+  create zero incidents.
 - **SC-005**: For repeat incidents whose root cause was already resolved
   once before, at least 70% are resolved (fix validated and PR raised) in
   under half the time the first occurrence took, demonstrating that the
@@ -311,15 +323,14 @@ the fixer directly instead of reopening RCA from scratch.
   rates, latency, etc.) are configured and tagged as code-related
   separately from this feature; this feature consumes qualifying alerts,
   it does not define SigNoz's own alerting rule configuration.
-- "Dev environment" refers to the existing non-production environment the
-  Video-Streaming-App team already deploys to; this feature automates
-  triggering that existing deployment path rather than standing up a new
-  hosting environment.
 - Automated fix scope is limited to source code within the
   Video-Streaming-App repository. Infrastructure/configuration changes are
-  explicitly out of scope for automated remediation — configuration-caused
-  deployment failures are routed back for investigation, not
-  auto-remediated by editing infrastructure.
+  explicitly out of scope for automated remediation.
+- The stress-testing platform targets only the Video-Streaming-App's own
+  already-mounted API routes; it does not provision new fault-injection
+  infrastructure or a synthetic CPU/memory-burn endpoint. It is a tool for
+  driving this pipeline with genuine, load-induced failures, not a
+  general-purpose production load-testing product.
 - "Split on graphify" is interpreted as: the Video-Streaming-App codebase
   and its incident/fix history are represented as a graph-structured
   knowledge base (nodes for services/modules/dependencies and for past
@@ -329,12 +340,13 @@ the fixer directly instead of reopening RCA from scratch.
 - Only the Video-Streaming-App is in scope as the monitored and remediated
   system for this feature. Extending this pipeline to other repositories
   or services is future scope.
-- Production deployment is explicitly out of scope. Promotion from dev to
-  production remains a separate, human-driven process untouched by this
-  feature.
-- The pipeline runs fully autonomously from a qualifying SigNoz alert
-  through to a dev deployment: no human approval gate is required between
-  Reviewer Agent approval and the DevOps agent triggering deployment. The
-  Reviewer Agent's approval gate, sandbox validation, and the 3-attempt
-  escalation cap are the safety controls in place of a human deployment
-  gate.
+- Deploying a merged fix to any environment (dev, staging, or production) is
+  explicitly out of scope for this feature. The pipeline's automated
+  responsibility ends once a human merges the reviewed PR; deployment
+  remains a separate, human-driven process untouched by this feature.
+- The pipeline runs autonomously from a qualifying SigNoz alert through to
+  a raised pull request. Merging is an explicit human decision on the Pull
+  Requests tab, and merging is the pipeline's final step — no further
+  automated action follows it. The Reviewer Agent's approval gate, sandbox
+  validation, and the 3-attempt escalation cap are the safety controls
+  that make that human decision trustworthy.

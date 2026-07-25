@@ -14,8 +14,8 @@ services:
       SANDBOX_EXECUTION_TARGET: local
       # Real SigNoz, run separately via `observability/docker-compose.yml`
       # (must be up first so the `signoz-net` network below exists) — see
-      # QUICKSTART.md. Used by SignozClient() in POST /dev/simulate-incident
-      # (app/api/dev_tools.py) to query real log evidence.
+      # QUICKSTART.md. Used by SignozClient() (Log Agent evidence gathering)
+      # to query real log evidence.
       SIGNOZ_API_URL: http://signoz:8080
       # Ships this service's own logs to real SigNoz (app/observability.py).
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
@@ -73,6 +73,15 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       OTEL_SERVICE_NAME: video-streaming-app-backend
       NODE_OPTIONS: --require /app/tracing.js
+      # Real-time incident reporting (lib/reportIncident.js) — pushes real
+      # crash/stress-test evidence to fake-signoz and fires a signed webhook
+      # at agents-api, the same real-time counterpart to agents-api's own
+      # SIGNOZ_API_URL above. SIGNOZ_WEBHOOK_SECRET is NOT set here on
+      # purpose — it must match agents-service/.env's value exactly, so it's
+      # sourced via this service's own env_file (./Video-Streaming-App/.env)
+      # instead of a second, independently-maintained copy in this file.
+      AGENTS_API_URL: http://agents-api:9000
+      SIGNOZ_API_URL: http://signoz:8080
     ports:
       - "8000:8000"
     networks:

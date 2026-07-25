@@ -1,6 +1,5 @@
 import uuid
 
-from app.models.deployment import Deployment
 from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
@@ -81,7 +80,7 @@ def test_get_unknown_pull_request_returns_404(client):
     assert response.status_code == 404
 
 
-def test_approve_merges_but_does_not_deploy(client, db_session):
+def test_approve_merges_and_resolves_the_incident(client, db_session):
     incident, pull_request = _make_pr_raised_incident(db_session)
 
     response = client.post(
@@ -91,63 +90,14 @@ def test_approve_merges_but_does_not_deploy(client, db_session):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "approved"
-    assert body["incident_status"] == "reviewed"
-    assert "deployment_id" not in body
+    assert body["incident_status"] == "resolved"
 
     db_session.refresh(incident)
     db_session.refresh(pull_request)
-    assert incident.status == "reviewed"
+    assert incident.status == "resolved"
     assert pull_request.review_decision == "approved"
     assert pull_request.review_rationale == "Ship it."
     assert pull_request.merged_at is not None
-
-    assert db_session.query(Deployment).count() == 0
-
-
-def test_trigger_build_creates_a_deployment_and_starts_deploying(client, db_session):
-    incident, pull_request = _make_pr_raised_incident(db_session)
-    client.post(f"/pull-requests/{pull_request.id}/approve", json={})
-
-    response = client.post(f"/pull-requests/{pull_request.id}/trigger-build")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "build_triggered"
-    assert body["incident_status"] == "deploying"
-    assert body["deployment_id"]
-
-    db_session.refresh(incident)
-    assert incident.status == "deploying"
-
-    deployment = db_session.get(Deployment, uuid.UUID(body["deployment_id"]))
-    assert deployment is not None
-    assert deployment.status == "running"
-    assert deployment.pull_request_id == pull_request.id
-
-
-def test_trigger_build_before_approval_returns_400(client, db_session):
-    _incident, pull_request = _make_pr_raised_incident(db_session)
-
-    response = client.post(f"/pull-requests/{pull_request.id}/trigger-build")
-
-    assert response.status_code == 400
-
-
-def test_trigger_build_twice_returns_400_the_second_time(client, db_session):
-    _incident, pull_request = _make_pr_raised_incident(db_session)
-    client.post(f"/pull-requests/{pull_request.id}/approve", json={})
-    first = client.post(f"/pull-requests/{pull_request.id}/trigger-build")
-    assert first.status_code == 200
-
-    second = client.post(f"/pull-requests/{pull_request.id}/trigger-build")
-
-    assert second.status_code == 400
-
-
-def test_trigger_build_unknown_pull_request_returns_404(client):
-    response = client.post(f"/pull-requests/{uuid.uuid4()}/trigger-build")
-
-    assert response.status_code == 404
 
 
 def test_reject_requires_feedback_notes(client, db_session):

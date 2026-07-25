@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import DiffViewer from "../components/DiffViewer";
 import {
-  PlayCircleIcon,
   PullRequestClosedIcon,
   PullRequestMergedIcon,
   PullRequestOpenIcon,
@@ -118,25 +117,6 @@ const PullRequestsPage = ({ onNavigate, routeParam }) => {
     }
   };
 
-  const triggerBuild = async () => {
-    if (!selected) return;
-    setIsSubmitting(true);
-    setActionError("");
-    try {
-      const res = await fetch(`/pull-requests/${selected.id}/trigger-build`, { method: "POST" });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || "Unable to trigger a build for this pull request.");
-      }
-      await fetchPullRequests();
-    } catch (err) {
-      console.error("Unable to trigger a build", err);
-      setActionError(err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const reject = async () => {
     if (!selected || !rejectDraft.trim()) return;
     setIsSubmitting(true);
@@ -196,7 +176,7 @@ const PullRequestsPage = ({ onNavigate, routeParam }) => {
           className="min-w-0 flex-1 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-[#c9d1d9] placeholder:text-[#484f58] focus:border-[#58a6ff] focus:outline-none sm:max-w-[220px]"
         />
         <span className="text-xs text-[#484f58]">
-          Whoever is signed in here decides the merge — and separately, whether to trigger a build.
+          Whoever is signed in here decides the merge.
         </span>
       </div>
 
@@ -367,46 +347,12 @@ const PullRequestsPage = ({ onNavigate, routeParam }) => {
                 </div>
 
                 <div className="border-t border-[#30363d] px-6 py-5">
-                  {selected.review_decision === "approved" && selected.incident_status === "reviewed" ? (
-                    <div className="flex flex-col gap-3">
-                      <div className="flex items-center gap-2 rounded-md border border-[#8957e533] bg-[#8957e51a] px-4 py-3 text-sm text-[#d2b8ff]">
-                        <PullRequestMergedIcon className="h-4 w-4 shrink-0" />
-                        <span className="font-semibold">
-                          Pull request merged
-                          {selected.review_rationale ? ` — ${selected.review_rationale}` : ""}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <button
-                          type="button"
-                          onClick={triggerBuild}
-                          disabled={isSubmitting}
-                          className="inline-flex items-center justify-center gap-2 rounded-md bg-[#1f6feb] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#388bfd] disabled:opacity-50"
-                        >
-                          <PlayCircleIcon className="h-4 w-4" />
-                          Trigger build
-                        </button>
-                        <span className="text-xs text-[#8b949e]">
-                          No build has run yet — nothing deploys until you trigger one.
-                        </span>
-                      </div>
-                      {actionError && <p className="text-xs text-[#f85149]">{actionError}</p>}
-                    </div>
-                  ) : selected.review_decision === "approved" ? (
+                  {selected.review_decision === "approved" ? (
                     <div className="flex flex-col gap-2 rounded-md border border-[#8957e533] bg-[#8957e51a] px-4 py-3 text-sm text-[#d2b8ff]">
                       <span className="flex items-center gap-2 font-semibold">
-                        <PullRequestMergedIcon className="h-4 w-4" /> Pull request merged
+                        <PullRequestMergedIcon className="h-4 w-4" /> Pull request merged — incident resolved
                         {selected.review_rationale ? ` — ${selected.review_rationale}` : ""}
                       </span>
-                      {onNavigate && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigate("pipeline")}
-                          className="self-start text-xs font-medium text-[#58a6ff] hover:underline"
-                        >
-                          View build in Pipeline →
-                        </button>
-                      )}
                     </div>
                   ) : selected.review_decision === "rejected" ? (
                     <div className="rounded-md border border-[#da363333] bg-[#3c1618] px-4 py-3 text-sm text-[#ffb3ab]">
@@ -427,8 +373,8 @@ const PullRequestsPage = ({ onNavigate, routeParam }) => {
                         </button>
                         <span className="text-xs text-[#8b949e]">
                           {reviewerName.trim()
-                            ? `Merging as ${reviewerName.trim()} — this triggers the build immediately.`
-                            : "Merging triggers the build immediately."}
+                            ? `Merging as ${reviewerName.trim()} — this resolves the incident immediately.`
+                            : "Merging resolves the incident immediately."}
                         </span>
                       </div>
                       <div className="flex flex-col gap-2 border-t border-[#21262d] pt-3">

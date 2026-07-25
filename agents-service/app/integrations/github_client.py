@@ -20,7 +20,6 @@ class RepoHandle(Protocol):
 
     def create_pull(self, *, title: str, body: str, head: str, base: str) -> Any: ...
     def get_pull(self, number: int) -> Any: ...
-    def get_workflow(self, file_name: str) -> Any: ...
 
 
 class GitHubClient:
@@ -65,13 +64,3 @@ class GitHubClient:
         if not result.merged:
             raise RuntimeError(f"GitHub refused to merge PR #{pr_number}: {result.message}")
         return getattr(pr, "merge_commit_sha", None)
-
-    def trigger_workflow(
-        self, repo: RepoHandle, workflow_file: str, ref: str, inputs: dict[str, str]
-    ) -> None:
-        """Dispatches a GitHub Actions workflow (used by the WatchDog agent to
-        kick off `deploy-dev.yml`, FR-018)."""
-        workflow = repo.get_workflow(workflow_file)
-        dispatched = workflow.create_dispatch(ref=ref, inputs=inputs)
-        if not dispatched:
-            raise RuntimeError(f"Failed to dispatch workflow {workflow_file}")

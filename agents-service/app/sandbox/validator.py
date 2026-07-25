@@ -40,10 +40,8 @@ def apply_diff(
     path prefix (`--- routes/foo.js` instead of `--- a/routes/foo.js`),
     which makes `-p1`'s one-component strip remove part of the real path
     instead — `-p0` (no strip) is what that shape of diff actually needs.
-    Shared by sandbox validation (`SandboxValidator`) and the real deploy
-    step (`app/agents/live_deploy.py`'s `LiveDeployer`) so both apply a
-    candidate fix the exact same, equally-tolerant way — a fix that
-    validates is guaranteed to also be deployable.
+    Used by sandbox validation (`SandboxValidator`) to apply a candidate fix
+    the same, tolerant way regardless of exactly how the diff is imperfect.
 
     Returns `(applied, detail)`; `detail` is git apply's error output on
     failure (useful as a human-readable failure reason), empty on success.

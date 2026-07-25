@@ -6,7 +6,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.integrations.db import get_db
-from app.models.deployment import Deployment
 from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
@@ -57,7 +56,7 @@ def list_incidents(db: Session = Depends(get_db)) -> list[dict]:
 def get_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
     """`GET /incidents/:id` — full detail including the append-only
     `state_history` audit trail (FR-023) and linked Fix Proposals/Pull
-    Request/Deployment (contracts/incidents-api.md)."""
+    Request (contracts/incidents-api.md)."""
     incident = db.get(Incident, incident_id)
     if incident is None:
         raise HTTPException(status_code=404, detail="incident not found")
@@ -69,13 +68,6 @@ def get_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
     ).all()
 
     pull_request = _latest_pull_request(db, incident.id)
-    deployment = None
-    if pull_request is not None:
-        deployment = db.scalars(
-            select(Deployment)
-            .where(Deployment.pull_request_id == pull_request.id)
-            .order_by(Deployment.started_at.desc())
-        ).first()
 
     return {
         "id": str(incident.id),
@@ -105,16 +97,6 @@ def get_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
                 "review_rationale": pull_request.review_rationale,
             }
             if pull_request
-            else None
-        ),
-        "deployment": (
-            {
-                "id": str(deployment.id),
-                "status": deployment.status,
-                "failure_classification": deployment.failure_classification,
-                "pipeline_stages": deployment.pipeline_stages or [],
-            }
-            if deployment
             else None
         ),
     }

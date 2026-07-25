@@ -100,71 +100,20 @@ describe("PullRequestsPage", () => {
     expect(screen.queryByText("Merge pull request")).not.toBeInTheDocument();
   });
 
-  it("after merging, prompts to trigger a build rather than deploying automatically", async () => {
+  it("after merging, shows a resolved confirmation with no deploy step", async () => {
     const merged = {
       ...AWAITING_PR,
       review_decision: "approved",
       review_rationale: "Ship it.",
-      incident_status: "reviewed",
+      incident_status: "resolved",
     };
     mockFetchSequence([["/pull-requests", () => jsonResponse([merged])]]);
 
     render(<PullRequestsPage />);
 
-    expect(await screen.findByText("Trigger build")).toBeInTheDocument();
-    expect(screen.getByText(/No build has run yet/)).toBeInTheDocument();
-    expect(screen.queryByText("View build in Pipeline →")).not.toBeInTheDocument();
-  });
-
-  it("clicking Trigger build calls the trigger-build endpoint, not deploy-on-merge", async () => {
-    let triggered = false;
-    mockFetchSequence([
-      [
-        "/pull-requests",
-        () =>
-          jsonResponse([
-            {
-              ...AWAITING_PR,
-              review_decision: "approved",
-              incident_status: triggered ? "deploying" : "reviewed",
-            },
-          ]),
-      ],
-      [
-        (url, options) => url === "/pull-requests/pr-1/trigger-build" && options.method === "POST",
-        () => {
-          triggered = true;
-          return jsonResponse({
-            status: "build_triggered",
-            incident_status: "deploying",
-            deployment_id: "deploy-1",
-          });
-        },
-      ],
-    ]);
-
-    render(<PullRequestsPage onNavigate={() => {}} />);
-    const triggerButton = await screen.findByText("Trigger build");
-
-    fireEvent.click(triggerButton);
-
-    await waitFor(() => expect(screen.queryByText("Trigger build")).not.toBeInTheDocument());
-    expect(screen.getByText("View build in Pipeline →")).toBeInTheDocument();
-  });
-
-  it("once a build is already running, shows a link to the Pipeline tab instead of Trigger build", async () => {
-    const deploying = {
-      ...AWAITING_PR,
-      review_decision: "approved",
-      review_rationale: "Ship it.",
-      incident_status: "deploying",
-    };
-    mockFetchSequence([["/pull-requests", () => jsonResponse([deploying])]]);
-
-    render(<PullRequestsPage onNavigate={() => {}} />);
-
-    expect(await screen.findByText("View build in Pipeline →")).toBeInTheDocument();
+    expect(await screen.findByText(/Pull request merged — incident resolved/)).toBeInTheDocument();
     expect(screen.queryByText("Trigger build")).not.toBeInTheDocument();
+    expect(screen.queryByText("View build in Pipeline →")).not.toBeInTheDocument();
   });
 
   it("approving calls the approve endpoint and refreshes the list", async () => {
@@ -175,7 +124,7 @@ describe("PullRequestsPage", () => {
         () =>
           jsonResponse([
             approved
-              ? { ...AWAITING_PR, review_decision: "approved", incident_status: "reviewed" }
+              ? { ...AWAITING_PR, review_decision: "approved", incident_status: "resolved" }
               : AWAITING_PR,
           ]),
       ],
@@ -183,7 +132,7 @@ describe("PullRequestsPage", () => {
         (url, options) => url === "/pull-requests/pr-1/approve" && options.method === "POST",
         () => {
           approved = true;
-          return jsonResponse({ status: "approved", incident_status: "reviewed" });
+          return jsonResponse({ status: "approved", incident_status: "resolved" });
         },
       ],
     ]);
@@ -206,7 +155,7 @@ describe("PullRequestsPage", () => {
           approveBody = JSON.parse(options.body);
           return true;
         },
-        () => jsonResponse({ status: "approved", incident_status: "reviewed" }),
+        () => jsonResponse({ status: "approved", incident_status: "resolved" }),
       ],
     ]);
 

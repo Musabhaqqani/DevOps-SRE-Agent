@@ -43,14 +43,13 @@ Principle I (avoid unnecessary complexity).
 
 ## 2. Agent orchestration framework
 
-**Decision**: LangGraph for the multi-agent RCA/Fixer/Reviewer/WatchDog
-workflow.
+**Decision**: LangGraph for the multi-agent RCA/Fixer/Reviewer workflow.
 
 **Rationale**: The incident lifecycle in spec.md is explicitly a state
 machine (FR-023: received → analyzing → fix-proposed → validating →
-PR-raised → reviewed → deploying → resolved/escalated) with conditional
-branches (sandbox failure loops back to the fixer, reviewer rejection loops
-back to the fixer, deploy failure branches on code-vs-config). LangGraph
+PR-raised → reviewed → resolved/escalated) with conditional branches
+(sandbox failure loops back to the fixer, reviewer rejection loops back to
+the fixer). LangGraph
 models exactly this shape (a graph of nodes with conditional edges and
 built-in state persistence/checkpointing), which maps directly onto
 `orchestration/incident_workflow.py` and gives resumability for free —
@@ -63,8 +62,8 @@ as supported integration points, so this is a well-trodden pairing.
 **Alternatives considered**:
 - *CrewAI* — simpler role-based agent abstraction, but weaker native
   support for the explicit conditional-retry state machine this feature
-  needs (sandbox-fail loop, review-reject loop, deploy-fail branch); would
-  require bolting on custom state management anyway.
+  needs (sandbox-fail loop, review-reject loop); would require bolting on
+  custom state management anyway.
 - *AutoGen* — strong for open-ended multi-agent conversation, but this
   pipeline's control flow is a fixed, auditable state machine (FR-023
   requires a full audit trail of transitions), which is a better fit for
@@ -129,8 +128,6 @@ FR-013).
   tied to a pushed ref/PR, which would mean pushing unvalidated,
   potentially broken fix attempts to the repository before validation,
   violating the "sandbox before PR" ordering in FR-004/FR-010.
-  GitHub Actions remains the right tool for the *post-merge deploy*
-  pipeline (WatchDog, User Story 3), which is a different job.
 - *In-process execution (no container)* — rejected: no isolation guarantee
   between a candidate fix attempt and the agents service's own process,
   and no clean way to run the app's real dependencies (ffmpeg, etc.)
@@ -153,21 +150,36 @@ cannot do it, rather than relying on application logic alone.
 to mock in tests and harder to constrain to least-privilege than a scoped
 App/PAT plus a typed client.
 
-## 6. Deployment failure classification (code-caused vs. configuration-caused)
+## 6. Stress-test scenario design and threshold evaluation
 
-**Decision**: The WatchDog agent classifies a deployment failure by which
-pipeline step failed, mirroring the existing step-separated structure
-already used in `.github/workflows/transcode.yml`: failures in
-build/test/application-start steps are code-caused (FR-020, re-open
-incident for a new RCA cycle); failures in environment/secrets/
-infrastructure-provisioning steps are configuration-caused (FR-021, routed
-directly back to the fixer without a full RCA re-run).
+**Decision**: Each of the four stress-test scenarios (CPU spike, memory
+exhaustion, latency injection, error injection) is an external load
+generator — a fixed worker-pool of real concurrent `fetch` calls against
+Video-Streaming-App's own already-mounted routes in `routes/
+authorizeRoute.js` — never a new synthetic fault-injection endpoint. A run
+evaluates its real aggregate metrics (error rate for cpu/memory/error, p95
+latency for latency) against a per-scenario threshold at the end of the
+run; only a genuine breach calls `reportIncident()` (FR-020, FR-021).
 
-**Rationale**: This reuses a classification signal the repository's own
-CI already exposes (which named step failed) rather than inventing a new
-heuristic or requiring the WatchDog to parse arbitrary log text to guess
-intent — cheaper, more reliable, and consistent with how the existing
-pipeline is already organized into discrete named steps.
+**Rationale**: Hitting real routes means the load actually exercises
+node-backend's real DB/B2 code paths — genuine CPU/IO pressure, genuine
+buffer growth, genuine queuing, genuine error responses — rather than a
+fabricated signal. Evaluating against real, run-scoped metrics (not a
+fixed request count or a guaranteed-to-trigger design) means a stress test
+that doesn't actually degrade the service correctly reports nothing,
+matching the Constitution's "never fabricate" principle applied to this
+feature's own tooling.
+
+**Alternatives considered**:
+- *In-process fault injection (a dedicated CPU-burn/memory-balloon
+  endpoint)* — rejected per explicit product direction: the point of this
+  feature is to be more realistic than the canned incident it replaces, and
+  a purpose-built fault endpoint is no more "real" than the fixture it's
+  replacing, just a different fabrication.
+- *Always reporting an incident on every run* — rejected: would turn the
+  stress-test button back into a disguised version of the old
+  always-fabricates-an-incident simulate button; the threshold check is
+  what keeps the reported incident honest.
 
 **Alternatives considered**: Free-text log classification via an LLM call
 — rejected as a first iteration; step-identity is a much cheaper and more
@@ -212,19 +224,38 @@ tokens instead of reusing them.
 
 ## 9. SigNoz webhook authentication
 
-**Decision**: A shared-secret header (HMAC-signed payload, verified by the
-webhook handler) on the `POST /webhooks/signoz` endpoint.
+**Decision**: Two credentials, either of which authenticates a request to
+`POST /webhooks/signoz` — an HMAC-signed payload (`X-Signoz-Signature`)
+for self-signed callers, and HTTP Basic Auth for real SigNoz alert-rule
+deliveries.
 
-**Rationale**: SigNoz is a single, known, trusted caller for this
-endpoint — a shared-secret/HMAC scheme is the standard, low-overhead
-pattern for a single trusted webhook source (the same class of mechanism
-GitHub itself uses for webhook signatures), and it avoids building a full
-OAuth flow for a machine-to-machine, single-caller integration.
+**Rationale**: The original design assumed a single caller that could
+compute an HMAC over the request body — true for self-signed callers
+(`Video-Streaming-App/lib/reportIncident.js`, which constructs and signs
+its own payload) but not for SigNoz itself: its alert rules deliver
+webhooks through an Alertmanager-compatible notifier whose `webhook_configs`
+schema supports only a static credential (HTTP Basic Auth), never custom
+headers — it cannot compute a per-request signature because it never has
+the shared secret in a form it can sign with, only a static username/
+password it's configured with. A real SigNoz alert rule pointed at this
+endpoint gets `401`'d by signature-only auth every time, confirmed
+empirically against a running SigNoz instance. Basic Auth is the only
+mechanism SigNoz can actually send, so it's accepted as an alternate,
+narrower-scoped credential specifically for that path, while HMAC stays in
+place (and preferred) for callers that can support it.
+
+Real SigNoz deliveries also arrive in Alertmanager's generic webhook shape,
+not the flat shape self-signed callers send — `_normalize_signoz_payload`
+(app/api/webhook.py) translates one into the other before the rest of the
+pipeline runs; see contracts/signoz-webhook.md for the exact mapping.
 
 **Alternatives considered**: No authentication (network-level trust only)
 — rejected as insufficient given this endpoint can trigger code changes
 and deployments; mTLS — rejected as more operational overhead than this
-integration's risk profile warrants for a first iteration.
+integration's risk profile warrants for a first iteration; dropping HMAC
+entirely in favor of Basic Auth everywhere — rejected because self-signed
+callers can support the stronger per-request signature, and there's no
+reason to weaken their auth to match SigNoz's more limited capability.
 
 ## 10. Local multi-service composition
 
