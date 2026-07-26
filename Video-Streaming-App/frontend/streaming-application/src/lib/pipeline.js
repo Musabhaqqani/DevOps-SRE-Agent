@@ -1,6 +1,7 @@
 // Canonical pipeline stages, mirroring the backend's `videos.status` values.
-// GitHub Actions (transcode.yml) and the upload/worker backend code report real
-// checkpoints as the job moves through this list — nothing here is fabricated
+// The transcoder-lambda (AWS Lambda, replacing the old GitHub Actions
+// workflow) and the upload/worker backend code report real checkpoints as
+// the job moves through this list — nothing here is fabricated
 // client-side, which is why we show "current step" instead of a fake percentage.
 export const PIPELINE_STAGES = [
   {

@@ -1,0 +1,60 @@
+# Copy this to dev.tfvars (gitignored) and fill in real values, or supply
+# the same keys via TF_VAR_* environment variables / your CI secret store.
+# Never commit dev.tfvars.
+
+aws_region = "us-east-1"
+
+signoz_api_url = "https://your-signoz-instance.example.com"
+github_owner   = "your-org"
+github_repo    = "Video-Streaming-App"
+
+agents_service_image_tag = "latest"
+sandbox_image_tag        = "latest"
+
+# Same B2 bucket Video-Streaming-App's BUCKET_ID/BUCKET_NAME already use —
+# not secret.
+b2_bucket_id       = "your-b2-bucket-id"
+b2_bucket_name     = "your-b2-bucket-name"
+transcoder_image_tag = "latest"
+
+# secret_values is sensitive and has no default — set it via
+# TF_VAR_secret_values (a JSON-encoded map) or a separate, also-gitignored
+# secrets.auto.tfvars, not here. Example shape (values are placeholders):
+#
+# secret_values = {
+#   database_url                       = "postgresql://..."
+#   signoz_webhook_secret               = "..."
+#   signoz_webhook_basic_auth_user     = "..."
+#   signoz_webhook_basic_auth_password = "..."
+#   signoz_api_token                    = "..."
+#   github_app_id                       = "..."
+#   github_app_private_key             = "..."
+#   github_app_installation_id         = "..."
+#   gemini_api_key                      = "..."
+# }
+#
+# transcoder_secret_values is also sensitive/no-default — set the same way.
+# transcode_trigger_secret must match Video-Streaming-App/.env's
+# TRANSCODE_TRIGGER_SECRET exactly.
+#
+# transcoder_secret_values = {
+#   database_url             = "postgresql://..."   # same Neon connection string as above
+#   b2_application_key_id   = "..."
+#   b2_application_key       = "..."
+#   transcode_trigger_secret = "..."
+# }
+#
+# video_streaming_app_secret_values is also sensitive/no-default. Required
+# keys: database_url, application_key_id, application_key,
+# transcode_trigger_secret, signoz_webhook_secret (last two must match
+# transcoder_secret_values.transcode_trigger_secret and
+# secret_values.signoz_webhook_secret exactly — same shared-secret
+# convention as everywhere else in this file).
+#
+# video_streaming_app_secret_values = {
+#   database_url             = "postgresql://..."
+#   application_key_id       = "..."
+#   application_key           = "..."
+#   transcode_trigger_secret = "..."
+#   signoz_webhook_secret     = "..."
+# }

@@ -65,7 +65,7 @@ The client's HLS player reads `master.m3u8`, selects a quality stream based on a
 | **Client (Browser)** | Plays HLS stream via a video player (e.g. `hls.js`, Video.js) |
 | **BackBlaze B2 / Storage** | Stores both raw uploads and processed HLS segments, deletes the raw upload after conversion |
 | **Message Queue(BullMQ)** | Decouples upload events from video processing |
-| **FFMPEG Worker(Github Action)** | Transcodes `.mp4` into multi-bitrate HLS segments |
+| **FFMPEG Worker (AWS Lambda)** | Transcodes `.mp4` into multi-bitrate HLS segments — see `transcoder-lambda/` |
 | **Database(NeonDB)** | Stores video metadata and `m3u8` manifest URLs |
 
 ---
@@ -75,13 +75,8 @@ The client's HLS player reads `master.m3u8`, selects a quality stream based on a
 ### Prerequisites
 
 - [Node.js](https://nodejs.org/) (v18+)
-- [FFMPEG](https://ffmpeg.org/download.html) installed and available on your `PATH`
 
-Verify FFMPEG is installed:
-
-```bash
-ffmpeg -version
-```
+FFMPEG is not required locally — transcoding runs on the `transcoder-lambda/` AWS Lambda, which bundles its own ffmpeg binary.
 
 ### Installation
 
@@ -105,7 +100,6 @@ docker run -itd -p 6379:6379 redis
 
 ```bash
 npm start
-ngrok http 8000
 cd frontend/streaming-application
 npm run dev
 ```
@@ -114,4 +108,4 @@ The app will be available at `http://localhost:5173`.
 
 ### Notes
 
-- This is a **local POC** — FFMPEG runs on your github but you would have to set the environment variables for them using .env.example as a reference.
+- This is a **local POC** — transcoding runs on an AWS Lambda (`transcoder-lambda/`), not locally or on GitHub Actions; you'll need to set the environment variables using `.env.example` as a reference, including `TRANSCODE_LAMBDA_URL`/`TRANSCODE_TRIGGER_SECRET` once that Lambda is deployed (see the repo root's `infra/README.md`).

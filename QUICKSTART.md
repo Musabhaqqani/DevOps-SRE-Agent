@@ -29,8 +29,10 @@ Fill in at minimum:
   `GITHUB_APP_PRIVATE_KEY` (`REDIS_URL`/`DOCKER_HOST`/`SIGNOZ_API_URL` are set by
   `docker-compose.yml`). `SIGNOZ_API_TOKEN` is provisioned in step 3 below, once SigNoz
   itself is running.
-- `Video-Streaming-App/.env`: `DATABASE_URL`, `GITHUB_TOKEN`, storage credentials
-  (`APPLICATION_KEY_ID`, `APPLICATION_KEY`, `BUCKET_ID`, `BUCKET_NAME`)
+- `Video-Streaming-App/.env`: `DATABASE_URL`, storage credentials
+  (`APPLICATION_KEY_ID`, `APPLICATION_KEY`, `BUCKET_ID`, `BUCKET_NAME`), and
+  `TRANSCODE_LAMBDA_URL`/`TRANSCODE_TRIGGER_SECRET` (the AWS Lambda that replaced
+  the old GitHub Actions transcoding workflow — see `infra/README.md`)
 
 ## 2. Create the database tables (first run only)
 

@@ -87,6 +87,10 @@ services:
       # instead of a second, independently-maintained copy in this file.
       AGENTS_API_URL: http://agents-api:9000
       SIGNOZ_API_URL: http://signoz:8080
+      # TRANSCODE_LAMBDA_URL/TRANSCODE_TRIGGER_SECRET (worker.js's
+      # triggerTranscoding) also come from env_file, same reasoning — the
+      # trigger secret must match infra/environments/dev's
+      # transcode_trigger_secret exactly, so it's not duplicated here.
     ports:
       - "8000:8000"
     networks:
@@ -94,19 +98,6 @@ services:
       - signoz-net
     depends_on:
       - redis
-
-  ngrok:
-    image: ngrok/ngrok:latest
-    environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
-    # Reserved static domain (dashboard.ngrok.com/domains) so the URL never changes —
-    # keep this in sync with the NGROK_URL repository variable transcode.yml calls back to.
-    command:
-      - http
-      - --url=${NGROK_DOMAIN}
-      - node-backend:8000
-    depends_on:
-      - node-backend
 
   frontend:
     image: node:22-slim

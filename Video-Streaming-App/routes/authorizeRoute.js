@@ -106,8 +106,11 @@ authorizeRoute.post("/upload", upload.single("file"), async (req, res) => {
   }
 });
 
-// Pipeline stages a video moves through, in order. GitHub Actions (transcode.yml)
-// pings this endpoint at each stage so the UI can show real, not-fabricated progress.
+// Pipeline stages a video moves through, in order. The transcoder-lambda
+// now writes these directly to the DB for its own run (see
+// infra/README.md's "Video transcoding" section) — this endpoint still
+// backs the legacy presigned-upload trigger path and manual retries, and
+// stays the validation source of truth for that path's status values.
 const PIPELINE_STAGES = [
   "pending",
   "queued",

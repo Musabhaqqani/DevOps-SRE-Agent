@@ -20,3 +20,15 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.auto.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+# .terraform.lock.hcl is intentionally NOT ignored — commit it for
+# reproducible provider versions across machines/CI.

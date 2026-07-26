@@ -177,17 +177,17 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 **Purpose**: Provision this feature's own AWS hosting. Not a blocking prerequisite for any user story — all of Phases 3–5 are developed and tested against local Docker Compose per research.md §10 — but required before the agents-service runs anywhere other than a developer's machine. Can be developed in parallel with Phases 3–5 by a different contributor since it touches no shared files.
 
-- [ ] T072 [P] Create `infra/modules/network/` (VPC, private subnets, NAT gateway) per research.md §12
-- [ ] T073 [P] Create `infra/modules/ecr/` (container registry for the agents-service image) per research.md §12
-- [ ] T074 [P] Create `infra/modules/secrets/` (Secrets Manager entries: SigNoz webhook secret, GitHub App credentials, Neon connection string) per research.md §12 — no secret values committed, referenced only
-- [ ] T075 [P] Create `infra/modules/elasticache/` (Redis event bus, supersedes reusing the Node backend's Redis per research.md §3/§12)
-- [ ] T076 [P] Create `infra/modules/ecs-service/` (Fargate service + ALB for the agents-service API) per research.md §11
-- [ ] T077 [P] Create `infra/modules/ecs-worker/` (Fargate service for orchestration workers) per research.md §11
-- [ ] T078 [P] Create `infra/modules/sandbox-pool/` (capacity-bounded EC2 ASG for Sandbox Validation, `max_size` justified against the 3-attempt-per-incident concurrency bound per contracts/aws-infra.md's Capacity contract) per research.md §11
-- [ ] T079 Create `infra/environments/dev/` (`main.tf`, `variables.tf`, `backend.tf` with S3 state + DynamoDB lock) composing all modules above, exposing the outputs required by contracts/aws-infra.md: `agents_api_url`, `ecr_repository_url`, `redis_endpoint`, `sandbox_pool_asg_name`, `secrets_arns`
-- [ ] T080 [P] Create `infra/README.md` with apply/plan instructions, referenced by quickstart.md step 7
-- [ ] T081 Create `.github/workflows/infra-ci.yml` running `terraform validate` + `terraform plan` on every change under `infra/`, failing the build on error (contracts/aws-infra.md's Contract test / validation obligations)
-- [ ] T082 Smoke-test task: confirm the agents-service image boots identically against Compose-resolved and Terraform-output-resolved environment values (contracts/aws-infra.md), documented as a manual/CI step run after `terraform apply`
+- [X] T072 [P] Create `infra/modules/network/` (VPC, private subnets, NAT gateway) per research.md §12
+- [X] T073 [P] Create `infra/modules/ecr/` (container registry for the agents-service image) per research.md §12
+- [X] T074 [P] Create `infra/modules/secrets/` (Secrets Manager entries: SigNoz webhook secret, GitHub App credentials, Neon connection string) per research.md §12 — no secret values committed, referenced only
+- [X] T075 [P] Create `infra/modules/elasticache/` (Redis event bus, supersedes reusing the Node backend's Redis per research.md §3/§12)
+- [X] T076 [P] Create `infra/modules/ecs-service/` (Fargate service + ALB for the agents-service API) per research.md §11
+- [X] T077 [P] Create `infra/modules/ecs-worker/` (Fargate service for orchestration workers) per research.md §11
+- [X] T078 [P] Create `infra/modules/sandbox-pool/` (capacity-bounded EC2 ASG for Sandbox Validation, `max_size` justified against the 3-attempt-per-incident concurrency bound per contracts/aws-infra.md's Capacity contract) per research.md §11
+- [X] T079 Create `infra/environments/dev/` (`main.tf`, `variables.tf`, `backend.tf` with S3 state + DynamoDB lock) composing all modules above, exposing the outputs required by contracts/aws-infra.md: `agents_api_url`, `ecr_repository_url`, `redis_endpoint`, `sandbox_pool_asg_name`, `secrets_arns`
+- [X] T080 [P] Create `infra/README.md` with apply/plan instructions, referenced by quickstart.md step 7
+- [X] T081 Create `.github/workflows/infra-ci.yml` running `terraform validate` + `terraform plan` on every change under `infra/`, failing the build on error (contracts/aws-infra.md's Contract test / validation obligations)
+- [X] T082 Smoke-test task: confirm the agents-service image boots identically against Compose-resolved and Terraform-output-resolved environment values (contracts/aws-infra.md), documented as a manual/CI step run after `terraform apply`
 
 **Checkpoint**: `terraform validate` and `terraform plan` pass cleanly against `infra/environments/dev`; quickstart.md step 7 succeeds; the same container image runs unmodified in Compose and in the deployed AWS environment.
 

@@ -1,0 +1,97 @@
+name: Infra CI
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+
+jobs:
+  fmt-and-validate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # bootstrap has its own local-backend state; each module and the
+        # dev environment root are validated independently.
+        working-directory:
+          - infra/bootstrap
+          - infra/modules/network
+          - infra/modules/ecr
+          - infra/modules/secrets
+          - infra/modules/elasticache
+          - infra/modules/ecs-service
+          - infra/modules/ecs-worker
+          - infra/modules/sandbox-pool
+          - infra/environments/dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.5"
+
+      - name: Terraform fmt (whole tree, once)
+        if: matrix.working-directory == 'infra/bootstrap'
+        run: terraform fmt -check -recursive infra/
+
+      - name: Terraform init (no backend — validate needs no AWS credentials)
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform init -backend=false
+
+      - name: Terraform validate
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform validate
+
+  # Best-effort real plan against infra/environments/dev, only when an AWS
+  # OIDC role is configured for this repo. Not required to pass/merge yet —
+  # for a hackathon timeline, requiring real AWS credentials to be wired up
+  # before any infra PR can merge would be a hard blocker; `validate` above
+  # is the meaningful, always-available gate (no credentials needed) that
+  # satisfies contracts/aws-infra.md's CI obligation. Flip this to
+  # required once AWS_ROLE_ARN is set as a repo/environment secret.
+  plan:
+    runs-on: ubuntu-latest
+    needs: fmt-and-validate
+    permissions:
+      id-token: write
+      contents: read
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.5"
+
+      - name: Configure AWS credentials
+        if: ${{ vars.AWS_ROLE_ARN != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Terraform init
+        if: ${{ vars.AWS_ROLE_ARN != '' }}
+        working-directory: infra/environments/dev
+        run: terraform init
+
+      - name: Terraform plan
+        if: ${{ vars.AWS_ROLE_ARN != '' }}
+        working-directory: infra/environments/dev
+        run: terraform plan -input=false
+        env:
+          TF_VAR_secret_values: ${{ secrets.TF_SECRET_VALUES_JSON }}
+          TF_VAR_signoz_api_url: ${{ vars.SIGNOZ_API_URL }}
+          TF_VAR_github_owner: ${{ vars.GITHUB_OWNER_VAR }}
+          TF_VAR_github_repo: ${{ vars.GITHUB_REPO_VAR }}
+
+      - name: No AWS_ROLE_ARN configured — skipping plan
+        if: ${{ vars.AWS_ROLE_ARN == '' }}
+        run: echo "AWS_ROLE_ARN repo variable not set; skipping real terraform plan. See infra/README.md."

@@ -1,0 +1,17 @@
+{
+  "name": "transcoder-lambda",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AWS Lambda that transcodes an uploaded video into multi-bitrate HLS, replacing .github/workflows/transcode.yml",
+  "main": "index.mjs",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.700.0",
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@neondatabase/serverless": "^1.0.2",
+    "backblaze-b2": "^1.7.1"
+  }
+}

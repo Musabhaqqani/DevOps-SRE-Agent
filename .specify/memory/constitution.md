@@ -158,9 +158,11 @@ the reason this architecture exists.
 - Backend: Node.js + Express, Neon (serverless Postgres) for metadata,
   BullMQ/Redis for job queuing with an in-memory fallback when Redis is
   unavailable, Backblaze B2 for raw and processed storage.
-- Transcoding compute: GitHub Actions (`repository_dispatch`), running
-  `ffmpeg` to produce multi-bitrate HLS output, syncing results back to
-  B2, and reporting status back to the backend via webhook.
+- Transcoding compute: AWS Lambda (`Video-Streaming-App/transcoder-lambda/`,
+  provisioned by `infra/modules/transcoder-lambda`), running `ffmpeg` to
+  produce multi-bitrate HLS output, syncing results back to B2, and
+  writing status directly to Neon Postgres (superseded GitHub Actions'
+  `repository_dispatch` + ngrok-tunneled webhook callback).
 - Frontend: React 19 + Vite + Tailwind CSS, video.js (with HLS quality
   selection) for playback.
 - Any change to this stack (e.g. swapping the queue, the storage

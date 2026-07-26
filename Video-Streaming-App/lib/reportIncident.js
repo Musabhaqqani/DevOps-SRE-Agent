@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+import { signPayload } from "./signPayload.js";
 
 const SERVICE_NAME = "video-streaming-app-backend";
 
@@ -11,9 +11,7 @@ const SERVICE_NAME = "video-streaming-app-backend";
 // pushes the same message/trace to fake-signoz's log store first, so the
 // Log Agent's evidence gathering (which queries fake-signoz separately from
 // the alert itself) sees the real failure too, not stale seeded data.
-export function signSignozPayload(bodyString, secret) {
-  return crypto.createHmac("sha256", secret).update(bodyString).digest("hex");
-}
+export const signSignozPayload = signPayload;
 
 async function pushLogEvidence(error) {
   const signozApiUrl = process.env.SIGNOZ_API_URL;
