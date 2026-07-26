@@ -14,7 +14,6 @@ INCIDENT_STATUSES = (
     "validating",
     "pr_raised",
     "reviewed",
-    "deploying",
     "resolved",
     "escalated",
 )

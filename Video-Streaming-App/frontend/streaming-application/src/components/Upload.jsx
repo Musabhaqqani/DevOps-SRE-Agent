@@ -77,7 +77,10 @@ const Upload = ({ onUploadComplete }) => {
   };
 
   return (
-    <div className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20">
+    <div
+      data-tour="upload-dropzone"
+      className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20"
+    >
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm uppercase tracking-[0.3em] text-slate-400">Upload</p>

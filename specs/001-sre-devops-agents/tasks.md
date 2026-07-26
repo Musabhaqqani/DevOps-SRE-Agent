@@ -8,14 +8,14 @@ description: "Task list for Autonomous SRE & DevOps Incident Response Agents"
 **Input**: Design documents from `/specs/001-sre-devops-agents/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md, `.specify/memory/constitution.md`
 
-**Tests**: Constitution Principle II makes tests **non-optional** for anything merged to `main` — every route/state transition, the SigNoz webhook, the WatchDog callback, and every frontend component rendering live/derived state MUST have tests. Test tasks below are mandatory, not illustrative.
+**Tests**: Constitution Principle II makes tests **non-optional** for anything merged to `main` — every route/state transition, the SigNoz webhook, and every frontend component rendering live/derived state MUST have tests. Test tasks below are mandatory, not illustrative.
 
-**Organization**: Tasks are grouped by user story (spec.md priorities P1/P2/P3) so each story is independently implementable, testable, and shippable — per explicit steering for this feature: land Foundational work (test frameworks, DB schema, event bus, CI gate) as its own verifiable increment before any RCA/Fixer/Reviewer/WatchDog agent work lands on top, rather than one giant PR.
+**Organization**: Tasks are grouped by user story (spec.md priorities P1/P2/P3) so each story is independently implementable, testable, and shippable — per explicit steering for this feature: land Foundational work (test frameworks, DB schema, event bus, CI gate) as its own verifiable increment before any RCA/Fixer/Reviewer agent work lands on top, rather than one giant PR.
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no dependencies)
-- **[Story]**: US1 (RCA + fix), US2 (PR review gate), US3 (autonomous deploy + failure routing)
+- **[Story]**: US1 (RCA + fix), US2 (PR review gate), US3 (stress-testing platform)
 - Every task includes its exact file path
 
 ## Path Conventions
@@ -47,7 +47,7 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
-**Purpose**: Everything every user story needs — DB schema, event bus, test frameworks for both new stacks, base FastAPI app, CI gate. This phase is the "ships and is verifiable on its own" increment: at the end of it, nothing RCA/Fixer/Reviewer/WatchDog-specific exists yet, but the skeleton is provably wired together and tested.
+**Purpose**: Everything every user story needs — DB schema, event bus, test frameworks for both new stacks, base FastAPI app, CI gate. This phase is the "ships and is verifiable on its own" increment: at the end of it, nothing RCA/Fixer/Reviewer-specific exists yet, but the skeleton is provably wired together and tested.
 
 **⚠️ CRITICAL**: No user story work may begin until this phase's checkpoint is met.
 
@@ -55,10 +55,10 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 - [X] T008 Configure pytest in `agents-service/pyproject.toml` (`[tool.pytest.ini_options]`) and create `agents-service/tests/conftest.py` with fixtures for a test DB session and a fake Redis
 - [X] T009 Create SQLAlchemy engine/session setup in `agents-service/app/integrations/db.py` (Neon Postgres, parameterized queries only per Constitution Principle I)
-- [X] T010 [P] Create SQLAlchemy models for `Incident`, `AlertSignal`, `Sandbox`, `FixProposal`, `PullRequest`, `KnowledgeBaseEntry`, `Deployment` in `agents-service/app/models/` per data-model.md's field tables (all `timestamptz`, never timezone-naive)
+- [X] T010 [P] Create SQLAlchemy models for `Incident`, `AlertSignal`, `Sandbox`, `FixProposal`, `PullRequest`, `KnowledgeBaseEntry` in `agents-service/app/models/` per data-model.md's field tables (all `timestamptz`, never timezone-naive)
 - [X] T011 Create the initial migration (Alembic or SQLAlchemy metadata create-all, per T002's chosen tooling) for all Phase-2 tables in `agents-service/app/models/migrations/`
 - [X] T012 [P] Unit test: `Incident.status` transitions only follow the state diagram in data-model.md — invalid transitions raise, in `agents-service/tests/unit/test_incident_state_machine.py`
-- [X] T013 Implement the incident state machine in `agents-service/app/orchestration/incident_workflow.py` enforcing exactly the transition graph in data-model.md (received→analyzing→fix_proposed→validating→pr_raised→reviewed→deploying→resolved/escalated, plus the failure-loop edges) — this is what T012 tests against
+- [X] T013 Implement the incident state machine in `agents-service/app/orchestration/incident_workflow.py` enforcing exactly the transition graph in data-model.md (received→analyzing→fix_proposed→validating→pr_raised→reviewed→resolved/escalated, plus the failure-loop edges) — this is what T012 tests against
 - [X] T014 Create Redis Streams producer/consumer wrapper in `agents-service/app/orchestration/event_bus.py` (`incidents:events` stream, consumer groups for at-least-once, resumable delivery per Constitution Principle IV)
 - [X] T015 [P] Integration test: an event published to `event_bus.py` is durably readable by a new consumer group after a simulated worker restart, in `agents-service/tests/integration/test_event_bus_resumability.py`
 - [X] T016 Create the FastAPI app entrypoint in `agents-service/app/main.py` wiring routers, DB session lifecycle, and Redis connection startup/shutdown hooks
@@ -140,39 +140,36 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 - [X] T054 [US2] Implement the Reviewer Agent in `agents-service/app/agents/reviewer.py`: evaluates an open PR, records an approve/reject decision with written rationale (FR-015)
 - [X] T055 [US2] Wire reviewer rejection feedback into the Fixer orchestrator (`agents-service/app/agents/fixer.py`): rejection notes flow back as revised-fix input, subject to the same `attempt_count < 3` cap as sandbox failures (FR-016, FR-013)
 - [X] T056 [US2] Implement Knowledge Base write-on-approval in `agents-service/app/knowledge_base/incident_history.py`: on Reviewer approval, write the confirmed root cause, fix, and outcome as a new `incident_history` Knowledge Base Entry (FR-017)
-- [X] T057 [US2] Extend the incident workflow state machine (T013/T044) with `validating → pr_raised → reviewed`, the `reviewed --reject--> fix_proposed` loop, and `reviewed --approve--> deploying` (data-model.md state diagram)
-- [X] T058 [US2] Implement `POST /callbacks/deployment-result`'s incident-side prerequisite: ensure `PullRequest.merged_at` is set on merge, in `agents-service/app/api/callbacks.py` (groundwork consumed fully by US3, but the PR/merge record itself belongs to this story's data)
+- [X] T057 [US2] Extend the incident workflow state machine (T013/T044) with `validating → pr_raised → reviewed`, the `reviewed --reject--> fix_proposed` loop, and `reviewed --approve--> resolved` (data-model.md state diagram) — merging is the pipeline's final step, so approval resolves the incident directly rather than handing off to a further automated stage
+- [X] T058 [US2] Ensure `PullRequest.merged_at` is set on merge, in `agents-service/app/orchestration/review_cycle.py`'s `approve()`
 - [X] T059 [P] [US2] Surface `pull_request` (URL, review decision, rationale) in the `IncidentsPage`/`IncidentPipelineStepper` detail view in `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx`
 
 **Checkpoint**: User Stories 1 AND 2 both work independently — a validated fix reliably reaches an approved-or-rejected PR with the retry loop intact, without User Story 3 existing yet.
 
 ---
 
-## Phase 5: User Story 3 - Automated deployment to dev with failure-aware routing (Priority: P3)
+## Phase 5: User Story 3 - Stress-testing platform for realistic incident triggers (Priority: P3)
 
-**Goal**: An approved, merged fix is deployed to dev with no manual pipeline trigger, and deployment failures are routed correctly: code-caused failures reopen the incident for a new RCA cycle, configuration-caused failures go straight back to the fixer.
+**Goal**: A user can trigger real CPU/memory/latency/error load against the Video-Streaming-App's own APIs; a threshold breach reports a genuine incident through the same real-time path a production failure uses, and a run that doesn't breach its threshold creates nothing.
 
-**Independent Test**: Merge an approved PR (real or simulated) and verify the pipeline runs and reaches dev without a manual trigger (quickstart.md step 5); separately simulate a code-caused deployment failure and verify the incident reopens into RCA, and a configuration-caused failure and verify it routes directly to the fixer without a full RCA re-run.
+**Independent Test**: Trigger each of the four stress-test scenarios against a running Video-Streaming-App instance (quickstart.md step 5) and verify real request volume reaches the target routes, the run summary reflects real metrics, and a threshold breach — and only a threshold breach — produces a real incident via the webhook path.
 
 ### Tests for User Story 3
 
-- [X] T060 [P] [US3] Contract test: `status: succeeded` → Deployment marked `succeeded`, Incident reaches `resolved`, `resolved_at` set, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [X] T061 [P] [US3] Contract test: `failed_step` matching a known build/test step → `code_caused`, Incident transitions `deploying → analyzing`, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [X] T062 [P] [US3] Contract test: `failed_step` matching a known environment/secrets step → `config_caused`, Incident transitions `deploying → fix_proposed` directly, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [X] T063 [P] [US3] Contract test: unknown `deployment_id` → `400`, no Incident state mutated; missing/invalid bearer token → `401`, in `agents-service/tests/contract/test_watchdog_callback.py`
-- [X] T064 [P] [US3] Integration test: a merged, approved PR triggers `deploy-dev.yml` without any manual step, in `agents-service/tests/integration/test_watchdog_autotrigger.py`
+- [X] T060 [P] [US3] Unit test: `reportIncident` returns the parsed webhook response body (or `null` on failure/unreachable), in `Video-Streaming-App/test/reportIncident.test.js`
+- [X] T061 [P] [US3] Contract test: `POST /api/v1/dev/stress-test/run` with an unknown `scenario` → `400`, in `Video-Streaming-App/test/stressTest.test.js`
+- [X] T062 [P] [US3] Component test: the stress-test panel renders its run summary and, on `incidentReported: true`, refreshes the incident list and jumps to `incidentId`, in `Video-Streaming-App/frontend/streaming-application/src/__tests__/IncidentsPage.test.jsx`
 
 ### Implementation for User Story 3
 
-- [X] T065 [US3] Implement the WatchDog agent's deploy trigger in `agents-service/app/agents/watchdog.py`: on PR merge (detected via GitHub webhook or the merge-check in `github_client.py`), triggers `deploy-dev.yml` (FR-018)
-- [X] T066 [US3] Create `.github/workflows/deploy-dev.yml`: builds/pushes the merged change, deploys to the dev environment, and calls back `POST /callbacks/deployment-result` with `status` and, on failure, `failed_step` — mirrors the existing `transcode.yml` → `/updateVideoStatus` pattern
-- [X] T067 [US3] Implement `POST /callbacks/deployment-result` in `agents-service/app/api/callbacks.py`: bearer-token auth, request validation, Deployment persistence (FR-019) — satisfies T060, T063
-- [X] T068 [US3] Implement failure classification in `agents-service/app/agents/watchdog.py`: maps `failed_step` to `code_caused` vs. `config_caused` per the known step-name table (research.md §6) — satisfies T061, T062
-- [X] T069 [US3] Extend the incident workflow state machine (T013/T044/T057) with `deploying → resolved` (success), `deploying → analyzing` (code-caused failure, new RCA cycle, FR-020), and `deploying → fix_proposed` (config-caused failure, skips RCA, FR-021)
-- [X] T070 [US3] Wire a fresh Sandbox provisioning call (via `sandbox/provisioner.py`) when a code-caused deployment failure reopens an incident into `analyzing`, against the currently-deployed failing commit (contracts/watchdog-callback.md)
-- [X] T071 [P] [US3] Surface `deployment` status + failure classification in the `IncidentsPage` detail view in `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx`
+- [X] T063 [US3] Implement the load-generator module in `Video-Streaming-App/lib/stressTest.js`: four scenarios (cpu, memory, latency, error), each mapped to already-mounted `routes/authorizeRoute.js` routes, a fixed worker-pool of real concurrent `fetch` calls for a duration capped at 30s, aggregate metrics (requests, error rate, avg/p95 latency, process memory/loadavg), and threshold evaluation that calls `reportIncident()` only on a real breach (FR-018, FR-019, FR-021)
+- [X] T064 [US3] Implement `POST /api/v1/dev/stress-test/run` in `Video-Streaming-App/routes/stressTestRoute.js`: scenario/duration/concurrency validation, delegates to `stressTest.js`, returns the real run summary
+- [X] T065 [US3] Make `reportIncident()`/`fireWebhookAlert()` in `Video-Streaming-App/lib/reportIncident.js` return the webhook response body (`incident_id`) instead of discarding it, so a stress-test breach can surface the resulting incident (FR-020) — satisfies T060
+- [X] T066 [US3] Wire `AGENTS_API_URL`/`SIGNOZ_API_URL` into `node-backend`'s environment in `docker-compose.yml`, and `SIGNOZ_WEBHOOK_SECRET` into `Video-Streaming-App/.env`/`.env.example` (must match `agents-service/.env`'s value) — without these, `reportIncident()` silently no-ops
+- [X] T067 [P] [US3] Replace the "Simulate an incident (test)" button with a stress-test panel (scenario selector, duration/concurrency inputs, run summary) in `Video-Streaming-App/frontend/streaming-application/src/pages/IncidentsPage.jsx` — satisfies T062
+- [X] T068 [US3] Remove the deploy-pipeline UI and API surface superseded by this story: `agents-service/app/agents/{devops_pipeline,watchdog,live_deploy}.py`, `app/api/{deployments,callbacks,dev_tools}.py`, `app/models/deployment.py`, `.github/workflows/deploy-dev.yml`, `Video-Streaming-App/frontend/streaming-application/src/pages/PipelinePage.jsx` — the flow now ends at PR merge (FR-023's state list drops `deploying`)
 
-**Checkpoint**: All three user stories are independently functional. quickstart.md steps 1–6 pass end-to-end: alert → validated fix → reviewed PR → autonomous deploy → failure-aware routing → escalation on cap exhaustion.
+**Checkpoint**: All three user stories are independently functional. quickstart.md steps 1–5 pass end-to-end: alert → validated fix → reviewed PR (merge resolves the incident) → stress test → genuine incident on threshold breach; step 6 (escalation) unaffected.
 
 ---
 
@@ -216,7 +213,7 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 - **Foundational (Phase 2)**: Depends on Setup. **BLOCKS Phases 3, 4, 5.** This is the increment the user asked to land and verify first: DB schema, event bus, both test frameworks, base FastAPI app, and CI all pass before any agent-specific code exists.
 - **User Story 1 (Phase 3)**: Depends only on Foundational. No dependency on US2/US3.
 - **User Story 2 (Phase 4)**: Depends on Foundational; consumes US1's Fix Proposal/validation output as input, so build order should be US1 → US2, but US2's own code (PR creation, Reviewer Agent, KB write) touches different files than US1 and its tests can be written in parallel with US1 implementation.
-- **User Story 3 (Phase 5)**: Depends on Foundational; consumes US2's merged-PR event as input, so build order should be US1 → US2 → US3 for a working end-to-end system, though its own files are independent of US1/US2's.
+- **User Story 3 (Phase 5)**: Depends on Foundational and on `reportIncident.js`'s real-time webhook path (shared with the real-crash reporting path), but not functionally on US1/US2's output — a stress-test-induced incident enters the same US1/US2 pipeline once created, so US1 → US2 landing first makes the resulting incident's journey observable end-to-end, though US3's own files are independent of US1/US2's.
 - **Infrastructure (Phase 6)**: Depends only on Setup (needs the agents-service image/Dockerfile to exist conceptually, not on any user-story logic). Can run fully in parallel with Phases 3–5.
 - **Polish (Phase 7)**: Depends on whichever of Phases 3–6 are in scope for the current milestone.
 
@@ -224,7 +221,7 @@ Three codebases plus infrastructure, per plan.md's Project Structure:
 
 - **US1 (P1)**: Independent — buildable and testable in isolation once Foundational is done.
 - **US2 (P2)**: Functionally builds on US1's output (a validated Fix Proposal) but its code changes are isolated to `github_client.py`, `reviewer.py`, PR-related state transitions, and its own tests/fixtures — it does not require US1's *code* to be complete, only a Fix Proposal fixture, so it is independently testable per its own Independent Test criterion.
-- **US3 (P3)**: Functionally builds on US2's output (a merged PR) but similarly is independently testable via a simulated merge/callback per its own Independent Test criterion.
+- **US3 (P3)**: Independently testable on its own — a stress-test run and its threshold evaluation don't require US1/US2's code, only the shared `reportIncident.js` webhook path; US1/US2 make the resulting incident's RCA journey observable once created.
 
 ### Within Each User Story
 
@@ -273,7 +270,7 @@ Task: "Implement Dependency Agent in agents-service/app/agents/rca/dependency_ag
 1. Setup + Foundational → foundation verified independently (test frameworks, schema, event bus, CI — this is the explicit checkpoint requested for this feature, landed as its own reviewable increment)
 2. Add User Story 1 → validate independently → demo (MVP)
 3. Add User Story 2 → validate independently → demo (adds the review gate)
-4. Add User Story 3 → validate independently → demo (adds autonomous deploy + failure routing)
+4. Add User Story 3 → validate independently → demo (adds the stress-testing platform)
 5. Add Infrastructure (Phase 6) whenever convenient — independent of the story sequence above
 6. Polish (Phase 7) last
 
@@ -286,7 +283,7 @@ With multiple contributors:
    - Contributor A: User Story 1
    - Contributor B: Infrastructure (Phase 6) — fully decoupled from story work
    - Contributor C: starts User Story 2's tests/fixtures against a stubbed Fix Proposal while US1 lands, then wires up real integration
-3. User Story 3 starts once US2's PR/merge shape is stable.
+3. User Story 3 can start any time after Foundational — it doesn't depend on US1/US2's code, only the shared `reportIncident.js` path.
 
 ---
 

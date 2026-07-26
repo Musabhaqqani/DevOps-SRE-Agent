@@ -7,10 +7,13 @@ import redis.asyncio as redis
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from app.api import callbacks, deployments, dev_tools, incidents, pull_requests, webhook
+from app.api import incidents, pull_requests, webhook
 from app.integrations.db import get_engine
+from app.observability import configure_logging
+from app.tracing import configure_tracing, instrument_fastapi_app
 
-logging.basicConfig(level=logging.INFO)
+configure_logging()
+configure_tracing()
 logger = logging.getLogger("agents_service")
 
 
@@ -34,9 +37,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="agents-service", lifespan=lifespan)
+instrument_fastapi_app(app)
 app.include_router(webhook.router)
 app.include_router(incidents.router)
-app.include_router(callbacks.router)
 app.include_router(pull_requests.router)
-app.include_router(deployments.router)
-app.include_router(dev_tools.router)

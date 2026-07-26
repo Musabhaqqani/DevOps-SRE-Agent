@@ -28,16 +28,6 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
-      '/deployments': {
-        target: process.env.VITE_AGENTS_API_URL || 'http://localhost:9000',
-        changeOrigin: true,
-        secure: false,
-      },
-      '/dev': {
-        target: 'http://localhost:9000',
-        changeOrigin: true,
-        secure: false,
-      }
     }
   },
   test: {

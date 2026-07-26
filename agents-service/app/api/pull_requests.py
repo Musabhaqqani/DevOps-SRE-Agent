@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime
 
@@ -11,8 +12,9 @@ from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
 from app.orchestration.event_bus import EventBus
-from app.orchestration.repo_factory import build_review_and_watchdog
+from app.orchestration.repo_factory import build_review_cycle
 
+logger = logging.getLogger("agents_service.pull_requests")
 router = APIRouter()
 
 
@@ -24,6 +26,30 @@ def _pr_context(db: Session, pull_request: PullRequest) -> tuple[FixProposal, In
     fix_proposal = db.get(FixProposal, pull_request.fix_proposal_id)
     incident = db.get(Incident, fix_proposal.incident_id)
     return fix_proposal, incident
+
+
+def _pr_contexts_batch(
+    db: Session, pull_requests: list[PullRequest]
+) -> dict[uuid.UUID, tuple[FixProposal, Incident]]:
+    """Batched counterpart to `_pr_context` for list views — 2 queries total
+    for the whole page instead of 2 queries per PR (each is a separate
+    round-trip to the remote Neon instance)."""
+    if not pull_requests:
+        return {}
+    fix_proposal_ids = [pr.fix_proposal_id for pr in pull_requests]
+    fix_proposals = {
+        fp.id: fp
+        for fp in db.scalars(select(FixProposal).where(FixProposal.id.in_(fix_proposal_ids)))
+    }
+    incident_ids = [fp.incident_id for fp in fix_proposals.values()]
+    incidents = {
+        incident.id: incident
+        for incident in db.scalars(select(Incident).where(Incident.id.in_(incident_ids)))
+    }
+    return {
+        pr.id: (fix_proposals[pr.fix_proposal_id], incidents[fix_proposals[pr.fix_proposal_id].incident_id])
+        for pr in pull_requests
+    }
 
 
 def _serialize(pull_request: PullRequest, fix_proposal: FixProposal, incident: Incident) -> dict:
@@ -54,11 +80,10 @@ def list_pull_requests(db: Session = Depends(get_db)) -> list[dict]:
     review UI's list view (item 3/5: a mocked GitHub-style PR list, not a
     real GitHub integration)."""
     pull_requests = db.scalars(select(PullRequest).order_by(PullRequest.created_at.desc())).all()
-    result = []
-    for pull_request in pull_requests:
-        fix_proposal, incident = _pr_context(db, pull_request)
-        result.append(_serialize(pull_request, fix_proposal, incident))
-    return result
+    contexts = _pr_contexts_batch(db, pull_requests)
+    return [
+        _serialize(pull_request, *contexts[pull_request.id]) for pull_request in pull_requests
+    ]
 
 
 @router.get("/pull-requests/{pull_request_id}")
@@ -75,11 +100,9 @@ async def approve_pull_request(
     pull_request_id: uuid.UUID, request: Request, db: Session = Depends(get_db)
 ) -> dict:
     """A human clicking "Merge pull request" in the review UI. Synchronously
-    merges the (mocked) PR and writes the Knowledge Base entry — fast, no
-    sleeps. Deliberately does NOT create a Deployment or kick off a build:
-    merging and deploying are two separate human decisions now, so the
-    incident is left at `reviewed` until a human separately calls
-    `/trigger-build` (below)."""
+    merges the (mocked) PR, writes the Knowledge Base entry, and resolves
+    the incident — fast, no sleeps. Merging is the last step in the flow
+    now; nothing further happens automatically after it."""
     pull_request = db.get(PullRequest, pull_request_id)
     if pull_request is None:
         raise HTTPException(status_code=404, detail="pull request not found")
@@ -94,54 +117,15 @@ async def approve_pull_request(
     body = await request.json() if await request.body() else {}
     rationale = (body or {}).get("rationale")
 
-    review_cycle, _watchdog = build_review_and_watchdog(db)
+    review_cycle = build_review_cycle(db)
     if review_cycle is None:
         return JSONResponse(status_code=503, content={"error": "PR/review step is not configured"})
 
     review_cycle.approve(incident, pull_request, rationale)
     db.commit()
+    logger.info("PR %s approved for incident %s", pull_request.id, incident.id)
 
     return {"status": "approved", "incident_status": incident.status}
-
-
-@router.post("/pull-requests/{pull_request_id}/trigger-build")
-async def trigger_build(
-    pull_request_id: uuid.UUID, request: Request, db: Session = Depends(get_db)
-) -> dict:
-    """A human clicking "Trigger build" once a PR is merged (`reviewed`) —
-    the second, separate decision after approving: creates the Deployment
-    record and hands off to the worker (via the `build_triggered` event) to
-    run the mock DevOps pipeline, which does take real time to progress
-    through its stages."""
-    pull_request = db.get(PullRequest, pull_request_id)
-    if pull_request is None:
-        raise HTTPException(status_code=404, detail="pull request not found")
-
-    fix_proposal, incident = _pr_context(db, pull_request)
-    if incident.status != "reviewed" or pull_request.review_decision != "approved":
-        return JSONResponse(
-            status_code=400,
-            content={"error": f"incident is at '{incident.status}', not ready to build"},
-        )
-
-    review_cycle, watchdog = build_review_and_watchdog(db)
-    if review_cycle is None or watchdog is None:
-        return JSONResponse(status_code=503, content={"error": "PR/review step is not configured"})
-
-    review_cycle.start_build(incident)
-    deployment = watchdog.deploy(incident, pull_request)
-    db.commit()
-
-    event_bus = EventBus(request.app.state.redis)
-    await event_bus.publish(
-        "build_triggered", {"incident_id": str(incident.id), "deployment_id": str(deployment.id)}
-    )
-
-    return {
-        "status": "build_triggered",
-        "incident_status": incident.status,
-        "deployment_id": str(deployment.id),
-    }
 
 
 @router.post("/pull-requests/{pull_request_id}/reject")
@@ -168,7 +152,7 @@ async def reject_pull_request(
             content={"error": f"incident is at '{incident.status}', not awaiting review"},
         )
 
-    review_cycle, _watchdog = build_review_and_watchdog(db)
+    review_cycle = build_review_cycle(db)
     if review_cycle is None:
         return JSONResponse(status_code=503, content={"error": "PR/review step is not configured"})
 
@@ -179,5 +163,6 @@ async def reject_pull_request(
     await event_bus.publish(
         "pr_rejected", {"incident_id": str(incident.id), "feedback_notes": feedback_notes}
     )
+    logger.info("PR %s rejected for incident %s: %s", pull_request.id, incident.id, feedback_notes)
 
     return {"status": "rejected", "incident_status": incident.status}

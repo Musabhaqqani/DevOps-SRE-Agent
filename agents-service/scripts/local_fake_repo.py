@@ -1,10 +1,10 @@
 """A local, in-process stand-in for a real GitHub repo, for local/manual
 testing only — implements the same surface `integrations/github_client.py`'s
 `RepoHandle` protocol expects from a real PyGithub `Repository`
-(`create_pull`, `get_pull`, `get_workflow`), so `ReviewCycle`/`ReviewerAgent`/
-`WatchDogAgent` run for real against it: real approve/reject logic, real
-Knowledge Base write, real state transitions — only the GitHub transport is
-faked, no network call and no GitHub App required.
+(`create_pull`, `get_pull`), so `ReviewCycle`/`ReviewerAgent` run for real
+against it: real approve/reject logic, real Knowledge Base write, real state
+transitions — only the GitHub transport is faked, no network call and no
+GitHub App required.
 
 Not part of the `app` package on purpose — mirrors `fake_signoz.py`'s
 rationale, this never ships. worker.py falls back to this automatically when
@@ -42,16 +42,9 @@ class LocalFakePullRequest:
         return LocalFakeMergeResult(merged=True)
 
 
-class LocalFakeWorkflow:
-    def create_dispatch(self, ref: str, inputs: dict[str, str]) -> bool:
-        logger.info("[fake-github] dispatched deploy-dev.yml ref=%s inputs=%s", ref, inputs)
-        return True
-
-
 class LocalFakeRepo:
     def __init__(self) -> None:
         self._pulls: dict[int, LocalFakePullRequest] = {}
-        self._workflow = LocalFakeWorkflow()
 
     def create_pull(
         self, *, title: str, body: str, head: str, base: str
@@ -71,6 +64,3 @@ class LocalFakeRepo:
         if number not in self._pulls:
             self._pulls[number] = LocalFakePullRequest(number, title="", body="", head="", base="")
         return self._pulls[number]
-
-    def get_workflow(self, file_name: str) -> LocalFakeWorkflow:
-        return self._workflow

@@ -73,7 +73,12 @@ describe("IncidentPipelineStepper", () => {
           attempt_count: 3,
           root_cause_summary: "Repeated 500s",
           evidence: {
-            logs: [{ message: "TypeError: Cannot read properties of undefined (reading 'id')" }],
+            logs: [
+              {
+                message: "TypeError: Cannot read properties of undefined (reading 'id')",
+                severity: "error",
+              },
+            ],
           },
           fix_proposals: [
             {
@@ -105,6 +110,54 @@ describe("IncidentPipelineStepper", () => {
     expect(screen.getAllByText("Fix didn't resolve the failure")).toHaveLength(2);
   });
 
+  it("only shows real, deduplicated errors — not info-level noise or repeated duplicates", () => {
+    render(
+      <IncidentPipelineStepper
+        incident={{
+          status: "validating",
+          attempt_count: 0,
+          evidence: {
+            logs: [
+              { message: "Server is listening at 8000", severity: "info" },
+              { message: "Could not generate B2 download authorization for uploads feed", severity: "warn" },
+              { message: "Could not generate B2 download authorization for uploads feed", severity: "warn" },
+              { message: "Upload failed: Request failed with status code 401", severity: "error" },
+              { message: "Upload failed: Request failed with status code 401", severity: "error" },
+            ],
+          },
+        }}
+      />
+    );
+
+    expect(screen.getByText("What went wrong")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Upload failed: Request failed with status code 401")
+    ).toHaveLength(1);
+    expect(screen.queryByText("Server is listening at 8000")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Could not generate B2 download authorization for uploads feed")
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows nothing under 'What went wrong' when evidence has no real errors, only noise", () => {
+    render(
+      <IncidentPipelineStepper
+        incident={{
+          status: "validating",
+          attempt_count: 0,
+          evidence: {
+            logs: [
+              { message: "Server is listening at 8000", severity: "info" },
+              { message: "No stuck jobs found. System is clean.", severity: "info" },
+            ],
+          },
+        }}
+      />
+    );
+
+    expect(screen.queryByText("What went wrong")).not.toBeInTheDocument();
+  });
+
   it("does not render evidence/attempt sections when there is nothing to show", () => {
     render(<IncidentPipelineStepper incident={{ status: "escalated", attempt_count: 3 }} />);
 
@@ -119,7 +172,9 @@ describe("IncidentPipelineStepper", () => {
           status: "validating",
           attempt_count: 0,
           root_cause_summary: "Missing null check in the upload handler",
-          evidence: { logs: [{ message: "TypeError: Cannot read properties of undefined" }] },
+          evidence: {
+            logs: [{ message: "TypeError: Cannot read properties of undefined", severity: "error" }],
+          },
           fix_proposals: [
             {
               attempt_number: 1,

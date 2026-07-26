@@ -16,7 +16,7 @@ page (equivalent of `getAllUploads`).
 [
   {
     "id": "uuid",
-    "status": "received | analyzing | fix_proposed | validating | pr_raised | reviewed | deploying | resolved | escalated",
+    "status": "received | analyzing | fix_proposed | validating | pr_raised | reviewed | resolved | escalated",
     "service": "string",
     "root_cause_summary": "string | null",
     "attempt_count": "integer",
@@ -37,8 +37,8 @@ and `escalated`, driving the adaptive poll interval exactly as
 ## `GET /incidents/:id`
 
 Full detail for one incident, including its state-transition history and
-linked Fix Proposals/Pull Request/Deployment — backs the incident detail
-view (equivalent of the per-video `PipelineStepper` detail).
+linked Fix Proposals/Pull Request — backs the incident detail view
+(equivalent of the per-video `PipelineStepper` detail).
 
 ### Response `200 OK`
 
@@ -65,11 +65,7 @@ view (equivalent of the per-video `PipelineStepper` detail).
     "github_pr_url": "string",
     "review_decision": "approved | rejected | null",
     "review_rationale": "string | null"
-  } ,
-  "deployment": {
-    "status": "running | succeeded | failed",
-    "failure_classification": "code_caused | config_caused | null"
-  } 
+  }
 }
 ```
 

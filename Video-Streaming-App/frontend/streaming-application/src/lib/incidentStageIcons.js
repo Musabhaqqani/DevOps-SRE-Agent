@@ -5,7 +5,6 @@ import {
   ClockIcon,
   UploadCloudIcon,
   CheckCircleIcon,
-  PlayCircleIcon,
 } from "../components/icons";
 
 export const IncidentStageIcons = {
@@ -15,6 +14,5 @@ export const IncidentStageIcons = {
   validating: ClockIcon,
   pr_raised: UploadCloudIcon,
   reviewed: CheckCircleIcon,
-  deploying: PlayCircleIcon,
   resolved: CheckCircleIcon,
 };

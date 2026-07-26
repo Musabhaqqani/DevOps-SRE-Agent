@@ -8,6 +8,7 @@ from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
 from app.models.pull_request import PullRequest
 from app.orchestration import incident_workflow
+from app.tracing import tracer
 
 DEFAULT_APPROVAL_RATIONALE = "Approved via the review UI."
 
@@ -16,7 +17,7 @@ class ReviewCycle:
     """Raises a PR for a sandbox-validated Fix Proposal, driving
     `validating -> pr_raised` (FR-014) — and records a human reviewer's
     approve/reject decision once one arrives (FR-015-FR-017), driving
-    `pr_raised -> reviewed[-> deploying]`.
+    `pr_raised -> reviewed -> resolved`.
 
     The decision itself is no longer automated: for this demo/hackathon
     build there's no real GitHub to review against, so a person reviews and
@@ -41,32 +42,39 @@ class ReviewCycle:
         self._base_branch = base_branch
 
     def raise_pr(self, incident: Incident, fix_proposal: FixProposal) -> PullRequest:
-        pr_info = self._github_client.open_pull_request(
-            self._repo,
-            head=f"agents-service/incident-{incident.id}-attempt-{fix_proposal.attempt_number}",
-            base=self._base_branch,
-            title=f"[agents] Fix for {incident.service} (incident {incident.id})",
-            body=self._pr_body(incident, fix_proposal),
-        )
-        pull_request = PullRequest(
-            fix_proposal_id=fix_proposal.id,
-            github_pr_number=pr_info.number,
-            github_pr_url=pr_info.url,
-        )
-        self._session.add(pull_request)
-        self._session.flush()
-        incident_workflow.transition(incident, "pr_raised")
-        return pull_request
+        with tracer.start_as_current_span(
+            "review_cycle.raise_pr",
+            attributes={
+                "incident.id": str(incident.id),
+                "fix_proposal.attempt_number": fix_proposal.attempt_number,
+            },
+        ) as span:
+            pr_info = self._github_client.open_pull_request(
+                self._repo,
+                head=f"agents-service/incident-{incident.id}-attempt-{fix_proposal.attempt_number}",
+                base=self._base_branch,
+                title=f"[agents] Fix for {incident.service} (incident {incident.id})",
+                body=self._pr_body(incident, fix_proposal),
+            )
+            pull_request = PullRequest(
+                fix_proposal_id=fix_proposal.id,
+                github_pr_number=pr_info.number,
+                github_pr_url=pr_info.url,
+            )
+            self._session.add(pull_request)
+            self._session.flush()
+            incident_workflow.transition(incident, "pr_raised")
+            span.set_attribute("pull_request.github_pr_number", pull_request.github_pr_number)
+            return pull_request
 
     def approve(
         self, incident: Incident, pull_request: PullRequest, rationale: str | None = None
     ) -> str | None:
         """Records approval, writes the Knowledge Base entry (FR-017), and
         merges the PR (FR-024 — through the merge path, never a direct
-        push). Returns the merge commit sha. Leaves the incident at
-        `reviewed` — merging no longer implies deploying; a human decides
-        separately whether to trigger a build (`start_build()`), so the
-        incident sits at `reviewed` until they do."""
+        push). Returns the merge commit sha. Merging is the last step in the
+        flow now — no separate deploy decision follows it — so this moves
+        the incident straight through `reviewed` to `resolved`."""
         incident_workflow.transition(incident, "reviewed")
         pull_request.review_decision = "approved"
         pull_request.review_rationale = rationale or DEFAULT_APPROVAL_RATIONALE
@@ -78,14 +86,8 @@ class ReviewCycle:
             self._repo, pull_request.github_pr_number
         )
         pull_request.merged_at = datetime.now(UTC)
+        incident_workflow.transition(incident, "resolved")
         return merge_sha
-
-    def start_build(self, incident: Incident) -> None:
-        """A human clicking "Trigger build" in the review UI, once the PR is
-        already merged (`reviewed`) — separate from `approve()` so merging a
-        fix and deploying it are two distinct, explicit human decisions
-        rather than one action doing both."""
-        incident_workflow.transition(incident, "deploying")
 
     def reject(self, incident: Incident, pull_request: PullRequest, feedback_notes: str) -> None:
         """Records rejection with the reviewer's feedback (FR-016). Does not

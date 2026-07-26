@@ -9,7 +9,6 @@ VALID_PATH = [
     "validating",
     "pr_raised",
     "reviewed",
-    "deploying",
     "resolved",
 ]
 
@@ -28,7 +27,7 @@ def test_happy_path_transitions_succeed_in_order():
 
 
 def test_resolved_sets_resolved_at():
-    incident = make_incident("deploying")
+    incident = make_incident("reviewed")
     transition(incident, "resolved")
     assert incident.resolved_at is not None
 
@@ -57,24 +56,11 @@ def test_escalation_sets_escalated_at(start):
 @pytest.mark.parametrize(
     ("start", "target"),
     [
-        ("deploying", "analyzing"),
-        ("deploying", "fix_proposed"),
-    ],
-)
-def test_deploy_failure_routing_edges_are_valid(start, target):
-    incident = make_incident(start)
-    transition(incident, target)
-    assert incident.status == target
-
-
-@pytest.mark.parametrize(
-    ("start", "target"),
-    [
         ("received", "fix_proposed"),
         ("received", "resolved"),
         ("analyzing", "validating"),
         ("fix_proposed", "pr_raised"),
-        ("pr_raised", "deploying"),
+        ("pr_raised", "resolved"),
         ("resolved", "analyzing"),
         ("escalated", "analyzing"),
         ("analyzing", "escalated"),

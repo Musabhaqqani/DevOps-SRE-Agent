@@ -23,15 +23,21 @@ test("reportIncident pushes real log evidence then fires a signed webhook alert,
   const originalFetch = global.fetch;
   global.fetch = async (url, options) => {
     calls.push({ url, options });
-    return { ok: true, status: 202, text: async () => "" };
+    return {
+      ok: true,
+      status: 202,
+      text: async () => "",
+      json: async () => ({ incident_id: "incident-123", deduplicated: false }),
+    };
   };
 
   try {
     const error = new Error("The \"path\" argument must be of type string. Received undefined");
     error.stack = `${error.message}\n    at file:///app/routes/authorizeRoute.js:62:34`;
 
-    await reportIncident(error);
+    const result = await reportIncident(error);
 
+    assert.deepEqual(result, { incident_id: "incident-123", deduplicated: false });
     assert.equal(calls.length, 2);
     assert.equal(calls[0].url, "http://fake-signoz.test/api/v1/logs");
     const logBody = JSON.parse(calls[0].options.body);

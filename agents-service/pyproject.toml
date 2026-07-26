@@ -14,6 +14,13 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "docker>=7.1",
     "httpx>=0.27",
+    "opentelemetry-api>=1.27",
+    "opentelemetry-sdk>=1.27",
+    "opentelemetry-exporter-otlp-proto-http>=1.27",
+    "opentelemetry-instrumentation-fastapi>=0.55b0",
+    "opentelemetry-instrumentation-httpx>=0.55b0",
+    "opentelemetry-instrumentation-redis>=0.55b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.55b0",
 ]
 
 [project.optional-dependencies]

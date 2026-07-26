@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
 
+from opentelemetry import trace
+
 from app.models.incident import Incident
 from app.models.incident_state_transition import IncidentStateTransition
 
@@ -12,8 +14,7 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "fix_proposed": frozenset({"validating"}),
     "validating": frozenset({"fix_proposed", "pr_raised", "escalated"}),
     "pr_raised": frozenset({"reviewed"}),
-    "reviewed": frozenset({"fix_proposed", "deploying", "escalated"}),
-    "deploying": frozenset({"analyzing", "fix_proposed", "resolved"}),
+    "reviewed": frozenset({"fix_proposed", "resolved", "escalated"}),
     "resolved": frozenset(),
     "escalated": frozenset(),
 }
@@ -38,6 +39,12 @@ def initialize(incident: Incident) -> None:
     incident.state_transitions.append(
         IncidentStateTransition(status="received", at=datetime.now(UTC))
     )
+    # incident.id isn't assigned until flush (SQLAlchemy Core `default=`
+    # callables run at INSERT time, same reason `status` is set explicitly
+    # above) — only `service` is reliably available here.
+    trace.get_current_span().add_event(
+        "incident.initialized", {"incident.service": incident.service}
+    )
 
 
 def transition(incident: Incident, target: str) -> None:
@@ -47,6 +54,10 @@ def transition(incident: Incident, target: str) -> None:
     if target not in allowed:
         raise InvalidTransitionError(incident.status, target)
 
+    trace.get_current_span().add_event(
+        "incident.transition",
+        {"incident.id": str(incident.id), "from_status": incident.status, "to_status": target},
+    )
     now = datetime.now(UTC)
     incident.status = target
     incident.updated_at = now

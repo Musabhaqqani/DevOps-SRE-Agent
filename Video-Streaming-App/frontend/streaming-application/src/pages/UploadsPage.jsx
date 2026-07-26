@@ -19,7 +19,10 @@ const UploadsPage = () => {
     <div className="flex flex-col gap-6">
       <Upload onUploadComplete={() => refresh()} />
 
-      <section className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20">
+      <section
+        data-tour="uploads-list"
+        className="rounded-[28px] border border-white/10 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/20"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm uppercase tracking-[0.3em] text-slate-400">Pipeline</p>

@@ -8,10 +8,11 @@ incident cycle. Point `SIGNOZ_API_URL` at this instead (docker-compose.yml's
 pipeline one concrete, realistic error log to investigate.
 
 Mutable by design: `Video-Streaming-App/lib/reportIncident.js` POSTs here
-the instant a real request crashes, so the Log Agent's evidence always
-reflects whatever's *actually* broken right now, not a frozen snapshot.
-`GET` falls back to a seeded default (below) so `POST /dev/simulate-incident`
-still has something to work with before any real failure has happened yet.
+the instant a real request crashes (including one the stress-test platform
+induces), so the Log Agent's evidence always reflects whatever's *actually*
+broken right now, not a frozen snapshot. `GET` falls back to a seeded
+default (below) so there's still something to work with before any real
+failure has happened yet.
 
 Not part of the `app` package on purpose — this never ships, it's a local
 testing aid only.

@@ -11,13 +11,15 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 SIGNOZ_WEBHOOK_SECRET = "test-signoz-secret"
-WATCHDOG_CALLBACK_TOKEN = "test-watchdog-token"
+SIGNOZ_WEBHOOK_BASIC_AUTH_USER = "test-signoz-user"
+SIGNOZ_WEBHOOK_BASIC_AUTH_PASSWORD = "test-signoz-password"
 
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.setenv("SIGNOZ_WEBHOOK_SECRET", SIGNOZ_WEBHOOK_SECRET)
-    monkeypatch.setenv("WATCHDOG_CALLBACK_TOKEN", WATCHDOG_CALLBACK_TOKEN)
+    monkeypatch.setenv("SIGNOZ_WEBHOOK_BASIC_AUTH_USER", SIGNOZ_WEBHOOK_BASIC_AUTH_USER)
+    monkeypatch.setenv("SIGNOZ_WEBHOOK_BASIC_AUTH_PASSWORD", SIGNOZ_WEBHOOK_BASIC_AUTH_PASSWORD)
     # PyGithub's AppAuth only parses/uses these lazily on an actual API call,
     # so dummy values are enough to construct a GitHubClient in tests that
     # exercise its PR/workflow methods against a fake `repo`.

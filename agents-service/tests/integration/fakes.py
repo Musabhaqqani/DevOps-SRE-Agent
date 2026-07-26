@@ -78,24 +78,14 @@ class FakePyGithubPullRequest:
         return FakeMergeResult(merged=True)
 
 
-class FakeWorkflow:
-    def __init__(self) -> None:
-        self.dispatches: list[dict[str, Any]] = []
-
-    def create_dispatch(self, ref: str, inputs: dict[str, str]) -> bool:
-        self.dispatches.append({"ref": ref, "inputs": inputs})
-        return True
-
-
 class FakeRepo:
     """Stands in for a PyGithub `Repository` — implements just the surface
-    `GitHubClient`'s PR/workflow methods need (the `RepoHandle` protocol),
-    so PR creation/merge/workflow-dispatch are testable without a real
-    GitHub App credential or network call."""
+    `GitHubClient`'s PR methods need (the `RepoHandle` protocol), so PR
+    creation/merge are testable without a real GitHub App credential or
+    network call."""
 
     def __init__(self) -> None:
         self.created_pulls: list[FakePyGithubPullRequest] = []
-        self.workflow = FakeWorkflow()
         self._pulls_by_number: dict[int, FakePyGithubPullRequest] = {}
         self._next_number = 101
 
@@ -118,9 +108,6 @@ class FakeRepo:
     def get_pull(self, number: int) -> FakePyGithubPullRequest:
         return self._pulls_by_number[number]
 
-    def get_workflow(self, file_name: str) -> FakeWorkflow:
-        return self.workflow
-
 
 class ScriptedReviewStrategy:
     """Hands out pre-scripted `ReviewDecision`s in order, one per PR raised,
@@ -132,20 +119,6 @@ class ScriptedReviewStrategy:
 
     def review(self, incident, fix_proposal):
         return self._decisions.pop(0)
-
-
-class FakeSandboxReprovisioner:
-    """Fake `SandboxReprovisioner` (app/api/callbacks.py) — records requested
-    commits and returns a synthetic container ref, so the deployment-result
-    callback's code-caused-failure path is testable without a Docker
-    daemon."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    def provision(self, source_commit: str) -> str:
-        self.calls.append(source_commit)
-        return f"fake-container-{source_commit}"
 
 
 class FakeSandboxFactory:

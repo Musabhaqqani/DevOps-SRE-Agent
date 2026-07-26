@@ -150,6 +150,14 @@ export const ZapIcon = (props) => (
   </svg>
 );
 
+export const HelpCircleIcon = (props) => (
+  <svg {...base(props)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.3 9.2a2.7 2.7 0 1 1 4.2 2.25c-.85.58-1.5 1.1-1.5 2.05" />
+    <path d="M12 17h.01" />
+  </svg>
+);
+
 export const PipelineIcon = (props) => (
   <svg {...base(props)}>
     <rect x="2.5" y="10" width="4.5" height="4.5" rx="1" />

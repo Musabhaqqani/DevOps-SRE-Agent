@@ -12,6 +12,7 @@ from app.integrations.gemini_client import GeminiClient
 from app.knowledge_base.incident_history import IncidentHistoryRepository
 from app.models.fix_proposal import FixProposal
 from app.models.incident import Incident
+from app.tracing import tracer
 
 logger = logging.getLogger("agents_service.fixer")
 
@@ -237,21 +238,29 @@ class FixerOrchestrator:
         self._fix_generator = fix_generator or HeuristicFixGenerator()
 
     def analyze(self, incident: Incident, now: datetime | None = None) -> RootCauseAnalysis:
-        until = now or datetime.now(UTC)
-        since = until - EVIDENCE_WINDOW
+        with tracer.start_as_current_span(
+            "fixer.analyze",
+            attributes={"incident.id": str(incident.id), "incident.service": incident.service},
+        ):
+            until = now or datetime.now(UTC)
+            since = until - EVIDENCE_WINDOW
 
-        logs = self._log_agent.gather_evidence(incident.service, since, until)
-        context = self._context_agent.gather_context(incident.service)
-        dependencies = self._dependency_agent.gather_dependencies(incident.service)
-        history = self._incident_history.similar_incidents(incident.service)
+            logs = self._log_agent.gather_evidence(incident.service, since, until)
+            context = self._context_agent.gather_context(incident.service)
+            dependencies = self._dependency_agent.gather_dependencies(incident.service)
+            history = self._incident_history.similar_incidents(incident.service)
 
-        evidence = {
-            "logs": logs,
-            "context": context,
-            "dependencies": dependencies,
-            "similar_incidents": [entry.summary for entry in history],
-        }
-        return RootCauseAnalysis(summary=self._summarize(incident, evidence), evidence=evidence)
+            evidence = {
+                "logs": logs,
+                "context": context,
+                "dependencies": dependencies,
+                "similar_incidents": [entry.summary for entry in history],
+            }
+            analysis = RootCauseAnalysis(
+                summary=self._summarize(incident, evidence), evidence=evidence
+            )
+            logger.info("RCA for incident %s: %s", incident.id, analysis.summary)
+            return analysis
 
     def _summarize(self, incident: Incident, evidence: dict[str, Any]) -> str:
         dependency_count = len(evidence["dependencies"].get("upstream", [])) + len(
@@ -273,28 +282,60 @@ class FixerOrchestrator:
         previous_attempt_notes: str | None = None,
         sandbox_handle: Any | None = None,
     ) -> FixProposal:
-        try:
-            diff = self._fix_generator.propose_fix(
-                incident, analysis.evidence, previous_attempt_notes, sandbox_handle=sandbox_handle
-            )
-        except Exception:
-            # A FixGenerator failure (LLM API error, malformed response, ...)
-            # must not crash the whole incident cycle — that would leave the
-            # incident stuck forever, since the triggering event is still
-            # acked either way (worker.py). Degrade to an empty diff instead:
-            # sandbox validation will cleanly reject it as failed_repro
-            # (nothing to apply), which the normal retry/escalation loop
-            # already handles.
-            logger.exception(
-                "Fix generator failed for incident %s attempt %s — treating as a failed attempt",
+        with tracer.start_as_current_span(
+            "fixer.propose_fix",
+            attributes={
+                "incident.id": str(incident.id),
+                "incident.service": incident.service,
+                "fixer.attempt_number": attempt_number,
+                "fixer.generator_type": type(self._fix_generator).__name__,
+            },
+        ) as span:
+            logger.info(
+                "Generating fix for incident %s attempt %s using %s",
                 incident.id,
                 attempt_number,
+                type(self._fix_generator).__name__,
             )
-            diff = f"# fix generation failed for {incident.service} (attempt {attempt_number})\n"
-        return FixProposal(
-            incident_id=incident.id,
-            attempt_number=attempt_number,
-            diff=diff,
-            sandbox_id=sandbox_id,
-            validation_result="pending",
-        )
+            try:
+                diff = self._fix_generator.propose_fix(
+                    incident,
+                    analysis.evidence,
+                    previous_attempt_notes,
+                    sandbox_handle=sandbox_handle,
+                )
+            except Exception as exc:
+                # A FixGenerator failure (LLM API error, malformed response, ...)
+                # must not crash the whole incident cycle — that would leave the
+                # incident stuck forever, since the triggering event is still
+                # acked either way (worker.py). Degrade to an empty diff instead:
+                # sandbox validation will cleanly reject it as failed_repro
+                # (nothing to apply), which the normal retry/escalation loop
+                # already handles. The span reflects the failure without going
+                # ERROR, matching that degrade-and-continue behavior.
+                span.record_exception(exc, escaped=False)
+                span.set_attribute("fixer.fix_generator_failed", True)
+                logger.exception(
+                    "Fix generator failed for incident %s attempt %s — treating as a "
+                    "failed attempt",
+                    incident.id,
+                    attempt_number,
+                )
+                diff = (
+                    f"# fix generation failed for {incident.service} "
+                    f"(attempt {attempt_number})\n"
+                )
+            else:
+                logger.info(
+                    "Fix proposal ready for incident %s attempt %s (%d line(s))",
+                    incident.id,
+                    attempt_number,
+                    diff.count("\n"),
+                )
+            return FixProposal(
+                incident_id=incident.id,
+                attempt_number=attempt_number,
+                diff=diff,
+                sandbox_id=sandbox_id,
+                validation_result="pending",
+            )

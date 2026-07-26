@@ -1,6 +1,7 @@
 from typing import Any
 
 from app.knowledge_base.graphify_client import GraphifyClient
+from app.tracing import tracer
 
 MAX_MATCHED_NODES = 20
 
@@ -21,10 +22,14 @@ class ContextAgent:
         self._graphify_client = graphify_client
 
     def gather_context(self, service: str) -> dict[str, Any]:
-        graph = self._graphify_client.graph
-        matched = [
-            {"node": node, **data}
-            for node, data in graph.nodes(data=True)
-            if _matches_service(node, data, service)
-        ][:MAX_MATCHED_NODES]
-        return {"service": service, "matched_nodes": matched}
+        with tracer.start_as_current_span(
+            "rca.context_agent.gather_context", attributes={"incident.service": service}
+        ) as span:
+            graph = self._graphify_client.graph
+            matched = [
+                {"node": node, **data}
+                for node, data in graph.nodes(data=True)
+                if _matches_service(node, data, service)
+            ][:MAX_MATCHED_NODES]
+            span.set_attribute("rca.context.matched_node_count", len(matched))
+            return {"service": service, "matched_nodes": matched}

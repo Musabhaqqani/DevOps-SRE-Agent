@@ -168,8 +168,9 @@ npm install
 npm run dev
 ```
 
-Runs at http://localhost:5173, proxying `/api` → the Node backend (`:8000`) and
-`/incidents`, `/webhooks`, `/callbacks` → the agents-service (`:9000`).
+Runs at http://localhost:5173, proxying `/api` → the Node backend (`:8000`, this also
+covers the stress-test endpoint) and `/incidents`, `/pull-requests` → the agents-service
+(`:9000`).
 
 ## 6. Tests & lint
 
@@ -223,6 +224,27 @@ attempts and land on `escalated`, with an `incident.escalated` line in `agents-w
 logs (`docker compose logs agents-worker`). That's expected, not a bug — see the note
 below. The incident is also visible on the frontend's Incidents page.
 
+## 8. Or trigger a real incident via the stress-testing platform
+
+Instead of hand-signing a webhook payload, fire real load at `node-backend` and let a
+genuine threshold breach report itself:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/dev/stress-test/run \
+  -H "Content-Type: application/json" \
+  -d '{"scenario": "error", "durationSeconds": 10, "concurrency": 20}'
+```
+
+`scenario` is one of `cpu`, `memory`, `latency`, `error`. The response is a real run
+summary (`requests`, `errors`, `errorRate`, `avgLatencyMs`, `p95LatencyMs`); if the
+scenario's threshold is breached, `incidentReported: true` and `incidentId` are set, and
+the same real-time path `node-backend`'s crash reporter uses (`lib/reportIncident.js` →
+signed webhook) creates a real incident — same as step 7, but from genuine induced load
+instead of a hand-crafted alert. Requires `AGENTS_API_URL`/`SIGNOZ_API_URL`/
+`SIGNOZ_WEBHOOK_SECRET` set on `node-backend` (Docker Compose sets the first two
+automatically; `SIGNOZ_WEBHOOK_SECRET` must be set in `Video-Streaming-App/.env` to match
+`agents-service/.env`'s value).
+
 ## Notes
 
 - `infra/` (Terraform, AWS hosting) doesn't exist yet — local Docker Compose is the only
@@ -234,8 +256,11 @@ below. The incident is also visible on the frontend's Incidents page.
   attempt and escalate after 3 — that's the honest, currently-reachable end of the
   pipeline, not a broken step. Everything up to and including that (webhook → RCA →
   sandbox validation → retry → escalation → on-call notification) is real and verified
-  working end-to-end; PR/review/deploy (User Stories 2–3) only engage once
+  working end-to-end; PR/review (User Story 2) only engages once
   `GITHUB_OWNER`/`GITHUB_REPO`/`GITHUB_APP_INSTALLATION_ID` are configured.
+  Approving a PR resolves the incident directly — there is no further
+  automated deploy step. The stress-testing platform (User Story 3) works
+  independently of GitHub configuration; see the note below.
 - A real, local SigNoz + OTel Collector runs via `observability/docker-compose.yml` (step
   3) — `node-backend` is instrumented (`tracing.js`, `logger.js`) and the Log Agent
   queries SigNoz's real `POST /api/v5/query_range` API, not a stub. The old

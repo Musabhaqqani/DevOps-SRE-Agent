@@ -3,7 +3,6 @@ import {
   AlertTriangleIcon,
   GitPullRequestIcon,
   LibraryIcon,
-  PipelineIcon,
   UploadCloudIcon,
 } from "../components/icons";
 import { useUploads } from "../context/useUploads";
@@ -22,12 +21,6 @@ const NAV_ITEMS = [
     label: "Pull Requests",
     description: "Review & approve fixes",
     icon: GitPullRequestIcon,
-  },
-  {
-    key: "pipeline",
-    label: "Pipeline",
-    description: "Live build & deploy",
-    icon: PipelineIcon,
   },
 ];
 
@@ -56,6 +49,7 @@ const Sidebar = ({ route, onNavigate }) => {
             <button
               key={item.key}
               type="button"
+              data-tour={`nav-${item.key}`}
               onClick={() => onNavigate(item.key)}
               className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
                 isActive ? "bg-white/[0.08] text-white" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
